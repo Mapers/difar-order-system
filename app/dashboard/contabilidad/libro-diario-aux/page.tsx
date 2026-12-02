@@ -1,10 +1,11 @@
 'use client'
 
 import { useEffect, useMemo, useState, useCallback } from 'react'
+import { useRouter } from 'next/navigation'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { useToast } from '@/components/ui/use-toast'
-import { Plus, Trash2, Save, Search, FilePlus2, Printer, Loader2, BookOpen } from 'lucide-react'
+import { Plus, Trash2, Save, Search, FilePlus2, Printer, Loader2, BookOpen, Pencil, RefreshCw, Users, X } from 'lucide-react'
 import { ldaCombo, ldaListar, ldaObtener, ldaGuardar, ldaEliminar, ldaEliminarDetalle } from '@/app/api/libroDiarioAux'
 import type { LdaLinea, LdaCabecera } from '@/app/types/libro-diario-aux-types'
 import { generarPdfDiarioAux } from '@/components/contabilidad/libro-diario-aux/pdfDiarioAuxFormato'
@@ -56,6 +57,7 @@ function BuscadorNombre({ value, desc, onPick }: { value: string | null; desc?: 
 
 export default function LibroDiarioAuxPage() {
   const { toast } = useToast()
+  const router = useRouter()
   const [cab, setCab] = useState<LdaCabecera>({ item: null, numeroVoucher: null, fecha: hoy(), moneda: 'NSO', mes: MESES[new Date().getMonth()], anio: String(new Date().getFullYear()), glosa: '', tipoAsiento: 0, destino: 0 })
   const [lineas, setLineas] = useState<LdaLinea[]>([lineaVacia()])
   const [guardando, setGuardando] = useState(false)
@@ -101,7 +103,7 @@ export default function LibroDiarioAuxPage() {
     setLineas([lineaVacia()])
   }
 
-  const guardar = useCallback(async () => {
+  const guardar = useCallback(async (reset = true) => {
     if (!cab.glosa?.trim()) return toast({ title: 'Falta la glosa', description: 'Ingrese la glosa del registro', variant: 'destructive' })
     if (diferencia !== 0) return toast({ title: 'No cuadra', description: `Diferencia ${soles(diferencia)}`, variant: 'destructive' })
     setGuardando(true)
@@ -113,8 +115,11 @@ export default function LibroDiarioAuxPage() {
       }
       const r = await ldaGuardar(body)
       const d = r?.data?.data || r?.data
+      const nuevoItem = d?.item ?? cab.item ?? null
       toast({ title: 'Guardado', description: d?.mensaje || 'Asiento registrado' })
-      setCab(c => ({ ...c, item: d?.item ?? c.item, numeroVoucher: d?.numero ?? c.numeroVoucher }))
+      if (reset) nuevo()
+      else setCab(c => ({ ...c, item: nuevoItem, numeroVoucher: d?.numero ?? c.numeroVoucher }))
+      return nuevoItem
     } catch (e: any) {
       toast({ title: 'Error al guardar', description: e?.response?.data?.message || 'No se pudo guardar', variant: 'destructive' })
     } finally { setGuardando(false) }
@@ -168,6 +173,12 @@ export default function LibroDiarioAuxPage() {
     } catch { toast({ title: 'Error', description: 'No se pudo abrir el asiento', variant: 'destructive' }) }
   }
 
+  // Modificar = guardar los cambios del asiento actual y permanecer en él (como Access)
+  const modificar = () => guardar(false)
+  // Actualiza = re-propaga el asiento (re-guarda) y recarga su estado desde la base
+  const actualizar = async () => { const it = await guardar(false); if (it) await abrir(it as number) }
+  const cerrar = () => { nuevo(); router.push('/dashboard') }
+
   return (
     <div className="space-y-4 p-3 sm:p-5">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
@@ -180,12 +191,16 @@ export default function LibroDiarioAuxPage() {
           </div>
         </div>
         <div className="flex flex-wrap gap-2">
-          <Button variant="outline" onClick={nuevo}><FilePlus2 className="mr-2 h-4 w-4" /> Nuevo</Button>
-          <Button variant="outline" onClick={buscar}><Search className="mr-2 h-4 w-4" /> Buscar</Button>
-          <Button variant="outline" onClick={() => setPdfAbierto(true)}><Printer className="mr-2 h-4 w-4" /> Imprimir</Button>
-          <Button variant="outline" className="border-red-300 text-red-600 hover:bg-red-50 dark:border-red-900 dark:text-red-400 dark:hover:bg-red-950/40" onClick={eliminarRegistro} disabled={!cab.item}><Trash2 className="mr-2 h-4 w-4" /> Eliminar</Button>
-          <Button onClick={guardar} disabled={guardando} className="bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-md shadow-blue-600/25 hover:from-blue-700 hover:to-indigo-700">
-            {guardando ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Save className="mr-2 h-4 w-4" />} Guardar y nuevo
+          <Button variant="outline" size="sm" onClick={nuevo}><FilePlus2 className="mr-1.5 h-4 w-4" /> Nuevo</Button>
+          <Button variant="outline" size="sm" onClick={buscar}><Search className="mr-1.5 h-4 w-4" /> Buscar</Button>
+          <Button variant="outline" size="sm" onClick={modificar} disabled={!cab.item || guardando}><Pencil className="mr-1.5 h-4 w-4" /> Modificar</Button>
+          <Button variant="outline" size="sm" onClick={actualizar} disabled={!cab.item || guardando}><RefreshCw className="mr-1.5 h-4 w-4" /> Actualiza</Button>
+          <Button variant="outline" size="sm" onClick={() => router.push('/dashboard/contabilidad/personas-empresas')}><Users className="mr-1.5 h-4 w-4" /> Personas y Empresas</Button>
+          <Button variant="outline" size="sm" onClick={() => setPdfAbierto(true)}><Printer className="mr-1.5 h-4 w-4" /> Imprimir</Button>
+          <Button variant="outline" size="sm" className="border-red-300 text-red-600 hover:bg-red-50 dark:border-red-900 dark:text-red-400 dark:hover:bg-red-950/40" onClick={eliminarRegistro} disabled={!cab.item}><Trash2 className="mr-1.5 h-4 w-4" /> Eliminar</Button>
+          <Button variant="outline" size="sm" onClick={cerrar}><X className="mr-1.5 h-4 w-4" /> Cerrar</Button>
+          <Button size="sm" onClick={() => guardar(true)} disabled={guardando} className="bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-md shadow-blue-600/25 hover:from-blue-700 hover:to-indigo-700">
+            {guardando ? <Loader2 className="mr-1.5 h-4 w-4 animate-spin" /> : <Save className="mr-1.5 h-4 w-4" />} Guardar y nuevo
           </Button>
         </div>
       </div>
