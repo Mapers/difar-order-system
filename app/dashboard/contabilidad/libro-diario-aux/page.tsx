@@ -162,13 +162,22 @@ export default function LibroDiarioAuxPage() {
     finally { setBuscando(false) }
   }
   const buscar = () => setVerBuscar(true)
-  // Buscador intuitivo: al abrir carga todo y, mientras tipeas, filtra en vivo (debounce).
+  // Al abrir carga todo UNA sola vez; el filtrado por texto es en el navegador (instantáneo).
   useEffect(() => {
-    if (!verBuscar) return
-    const h = setTimeout(() => cargarBusqueda(buscarQ), 300)
-    return () => clearTimeout(h)
+    if (verBuscar) cargarBusqueda('')
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [buscarQ, verBuscar])
+  }, [verBuscar])
+
+  // Filtrado en cliente: instantáneo, sin llamar al backend por cada tecla.
+  const listadoFiltrado = useMemo(() => {
+    const q = buscarQ.trim().toLowerCase()
+    if (!q) return listado
+    return listado.filter((a: any) =>
+      String(a.numeroVoucher ?? '').includes(q) ||
+      String(a.Item ?? '').includes(q) ||
+      (a.glosa || '').toLowerCase().includes(q) ||
+      String(a.Fecha ?? '').includes(q))
+  }, [listado, buscarQ])
 
   const abrir = async (item: number) => {
     try {
@@ -294,7 +303,7 @@ export default function LibroDiarioAuxPage() {
             <div className="flex items-center gap-2 border-b p-4">
               <Search className="h-5 w-5 text-blue-600" />
               <span className="text-sm font-semibold">Buscar asiento</span>
-              {!buscando && <span className="rounded-full bg-muted px-2 py-0.5 text-[11px] text-muted-foreground">{listado.length}</span>}
+              {!buscando && <span className="rounded-full bg-muted px-2 py-0.5 text-[11px] text-muted-foreground">{listadoFiltrado.length}</span>}
               <button onClick={() => setVerBuscar(false)} className="ml-auto text-muted-foreground hover:text-foreground"><X className="h-5 w-5" /></button>
             </div>
             <div className="border-b p-3">
@@ -306,15 +315,15 @@ export default function LibroDiarioAuxPage() {
             <div className="flex-1 overflow-auto">
               {buscando ? (
                 <div className="flex items-center justify-center gap-2 p-10 text-sm text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" /> Buscando…</div>
-              ) : listado.length === 0 ? (
+              ) : listadoFiltrado.length === 0 ? (
                 <div className="p-10 text-center text-sm text-muted-foreground">{buscarQ ? 'Sin resultados para esa búsqueda.' : 'No hay asientos registrados aún.'}</div>
               ) : (
                 <table className="w-full text-xs">
                   <thead className="sticky top-0 bg-card"><tr className="border-b text-left text-muted-foreground">
                     <th className="p-2">Voucher</th><th className="p-2">Fecha</th><th className="p-2">Glosa</th><th className="p-2 text-right">Debe</th><th className="p-2 text-right">Abono</th><th className="p-2 text-center">Estado</th>
                   </tr></thead>
-                  <tbody>{listado.map((a: any) => (
-                    <tr key={a.Item} onClick={() => !a.es_nc_web && abrir(a.Item)} className={`border-b ${a.es_nc_web ? 'opacity-60' : 'cursor-pointer hover:bg-blue-50/70 dark:hover:bg-blue-950/30'}`}>
+                  <tbody>{listadoFiltrado.map((a: any) => (
+                    <tr key={a.Item} onClick={() => !a.es_nc_web && abrir(a.Item)} title={a.es_nc_web ? 'Asiento de NC del sistema web' : 'Clic para seleccionar/abrir'} className={`border-b ${a.es_nc_web ? 'opacity-60' : 'cursor-pointer hover:bg-blue-50/70 dark:hover:bg-blue-950/30'}`}>
                       <td className="p-2 font-medium">{a.numeroVoucher}</td>
                       <td className="p-2 whitespace-nowrap">{(a.Fecha || '').slice?.(0, 10)}</td>
                       <td className="p-2 max-w-[300px] truncate" title={a.glosa}>{a.glosa || <span className="text-muted-foreground">(sin glosa)</span>}</td>
