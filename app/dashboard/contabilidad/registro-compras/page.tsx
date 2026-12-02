@@ -425,6 +425,26 @@ export default function RegistroComprasPage() {
                     </Grupo>
                 )}
 
+                {c.esNotaReferencia && (
+                    <Grupo guia="documento-referencia" titulo="Documento de referencia" icono={FileText} acento="amber"
+                           nota="La nota de crédito/débito modifica un comprobante. Indica aquí la factura (o boleta) original que corrige; es obligatorio para SUNAT.">
+                        <Campos>
+                            <Campo etiqueta="Tipo de documento original" requerido>
+                                {comboCampo({ k: 'tipoDocOriginal', items: cat?.tiposDoc ?? [], getKey: x => x.Cod_Tipo, getLabel: x => String(x.Descripcion || x.Abreviatura), getSub: x => `${x.Cod_Tipo} · ${x.Abreviatura}`, icono: FileText, titulo: 'Elegir tipo', descripcion: 'Comprobante que corrige' })}
+                            </Campo>
+                            <Campo etiqueta="Fecha de emisión original" requerido>
+                                <Input type="date" className="h-[50px] rounded-xl" {...campo('fechaDocOriginal')} />
+                            </Campo>
+                            <Campo etiqueta="Serie original" requerido>
+                                <Input className="h-[50px] rounded-xl font-mono" maxLength={10} placeholder="F001" {...campo('serieDocOriginal')} />
+                            </Campo>
+                            <Campo etiqueta="Número original" requerido>
+                                <Input className="h-[50px] rounded-xl font-mono tabular-nums" placeholder="1234" {...campo('numeroDocOriginal')} />
+                            </Campo>
+                        </Campos>
+                    </Grupo>
+                )}
+
                 <Collapsible open={otrosAbierto} onOpenChange={setOtrosAbierto}>
                     <CollapsibleTrigger asChild>
                         <button data-guia="datos-adicionales" className={`flex w-full items-center gap-3 rounded-xl border px-4 py-3 text-left shadow-sm transition-colors ${
@@ -846,6 +866,7 @@ export default function RegistroComprasPage() {
 const ACENTOS = {
     blue:    'border-blue-100 bg-blue-50 text-blue-600 dark:border-blue-900 dark:bg-blue-950',
     emerald: 'border-emerald-100 bg-emerald-50 text-emerald-600 dark:border-emerald-900 dark:bg-emerald-950',
+    amber:   'border-amber-100 bg-amber-50 text-amber-600 dark:border-amber-900 dark:bg-amber-950',
 }
 
 function Grupo({ titulo, nota, icono: Icono, acento = 'blue', guia, children }: {

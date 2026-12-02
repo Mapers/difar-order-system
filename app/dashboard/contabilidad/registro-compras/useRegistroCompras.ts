@@ -234,6 +234,13 @@ const OBLIGATORIOS_CONTADO: [keyof CabeceraEdicion, string][] = [
     ['centroCostos', 'Centro de costos'], ['obsCancelacion', 'Observación de cancelación'],
 ]
 
+// Nota de crédito (07) / débito (08): SUNAT exige el comprobante original que modifican.
+const TIPOS_NOTA = ['07', '08']
+const OBLIGATORIOS_REFERENCIA: [keyof CabeceraEdicion, string][] = [
+    ['tipoDocOriginal', 'Tipo de documento de referencia'], ['serieDocOriginal', 'Serie de referencia'],
+    ['numeroDocOriginal', 'Número de referencia'], ['fechaDocOriginal', 'Fecha de emisión de referencia'],
+]
+
 export function useRegistroCompras() {
     const { user } = useAuth()
     const usuario = (user as any)?.idUsuarioWeb ?? null
@@ -527,6 +534,8 @@ export function useRegistroCompras() {
     }, [filas, cab.importeTotal, cab.exonerado, cab.tasaIGV])
 
     const esContado = cab.condicion === CONDICION_CONTADO
+    // Es nota de crédito/débito: muestra y exige el documento de referencia.
+    const esNotaReferencia = TIPOS_NOTA.includes(cab.tipoDoc)
 
     const faltante = (): string | null => {
         for (const [campo, etiqueta] of OBLIGATORIOS) {
@@ -534,6 +543,11 @@ export function useRegistroCompras() {
         }
         if (esContado) {
             for (const [campo, etiqueta] of OBLIGATORIOS_CONTADO) {
+                if (!String(cab[campo] ?? '').trim()) return etiqueta
+            }
+        }
+        if (esNotaReferencia) {
+            for (const [campo, etiqueta] of OBLIGATORIOS_REFERENCIA) {
                 if (!String(cab[campo] ?? '').trim()) return etiqueta
             }
         }
@@ -703,7 +717,7 @@ export function useRegistroCompras() {
     return {
         catalogos, cargandoCatalogos,
         clave, cab, filas, totales, totalesEnVivo, cerrado, vecesRegistrado,
-        cargando, guardando, esContado,
+        cargando, guardando, esContado, esNotaReferencia,
         pintando, pintados, lineasLeidas, lectura, aplicarLectura, descartarLectura,
         faltantes, cerrarFaltantes: () => setFaltantes(null),
         nuevo, abrir, setCampoCab, setProveedor, setCampoFila, setArticulo,
