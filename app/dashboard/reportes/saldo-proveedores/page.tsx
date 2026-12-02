@@ -3,6 +3,7 @@
 import React, { useEffect, useMemo, useState } from 'react'
 import { AlertTriangle, Check, ChevronDown, ChevronRight, ChevronsUpDown, CreditCard, Loader2, Search, Truck, X } from 'lucide-react'
 import { PagosDialog } from '@/app/dashboard/contabilidad/registro-compras/PagosDialog'
+import { CancelarLetraDialog } from './CancelarLetraDialog'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
@@ -111,10 +112,21 @@ export default function SaldoProveedoresPage() {
     // ── Cancelar (pagar) un documento desde el reporte ──────────────────────
     // Solo facturas / NC / ND de Registro de Compras con saldo pendiente.
     const [pago, setPago] = useState<{ clave: number; titulo: string } | null>(null)
+    const [letraSel, setLetraSel] = useState<SaldoProvDocumento | null>(null)
     const [resolviendo, setResolviendo] = useState<string | null>(null)
     const claveFila = (d: SaldoProvDocumento) => `${d.CodProveedor}-${d.TipoDoc}-${d.Serie}-${d.Numero}`
+    // Facturas / NC / ND de Registro de Compras.
     const pagable = (d: SaldoProvDocumento) =>
         ['01', '07', '08'].includes(String(d.TipoDoc)) && Number(d.Saldo) > 0.005
+    // Letras de proveedor (Tipo_Doc 80) en soles — el pago de letras aún es solo NSO.
+    const esLetra = (d: SaldoProvDocumento) =>
+        String(d.TipoDoc) === '80' && Number(d.Saldo) > 0.005 && d.Moneda !== 'US$'
+    // Cualquier documento cancelable desde el reporte.
+    const cancelable = (d: SaldoProvDocumento) => pagable(d) || esLetra(d)
+    const abrirCancelar = (d: SaldoProvDocumento) => {
+        if (esLetra(d)) setLetraSel(d)
+        else abrirPago(d)
+    }
 
     const abrirPago = async (d: SaldoProvDocumento) => {
         const key = claveFila(d)
@@ -164,10 +176,10 @@ export default function SaldoProveedoresPage() {
                     {g.documentos.map((d, i) => {
                         const soles = esSolesProv(d)
                         const neg = Number(d.Saldo) < 0
-                        const puede = pagable(d)
+                        const puede = cancelable(d)
                         return (
                             <tr key={i}
-                                onClick={puede ? () => abrirPago(d) : undefined}
+                                onClick={puede ? () => abrirCancelar(d) : undefined}
                                 title={puede ? 'Clic para cancelar (registrar pago) de este documento' : undefined}
                                 className={cn('group transition-colors', neg && 'bg-red-50 dark:bg-red-950/40',
                                     puede ? 'cursor-pointer hover:bg-blue-50/70 dark:hover:bg-blue-950/30' : 'hover:bg-muted')}>
@@ -213,7 +225,7 @@ export default function SaldoProveedoresPage() {
             <div className="grid grid-cols-1 gap-2 p-2.5 md:hidden">
                 {g.documentos.map((d, i) => {
                     const neg = Number(d.Saldo) < 0
-                    const puede = pagable(d)
+                    const puede = cancelable(d)
                     return (
                         <div key={i} className={cn('rounded-lg border p-3 flex flex-col gap-2.5 transition-colors', neg ? 'border-red-200 bg-red-50 dark:border-red-900 dark:bg-red-950/40' : 'border-border bg-muted/30', puede && 'active:bg-blue-50 dark:active:bg-blue-950/30')}>
                             <div className="flex justify-between items-start gap-2">
@@ -240,11 +252,11 @@ export default function SaldoProveedoresPage() {
                             </div>
                             {puede && (
                                 <Button size="sm" className="w-full gap-1.5 bg-blue-600 hover:bg-blue-700 text-white"
-                                        disabled={resolviendo === claveFila(d)} onClick={() => abrirPago(d)}>
+                                        disabled={resolviendo === claveFila(d)} onClick={() => abrirCancelar(d)}>
                                     {resolviendo === claveFila(d)
                                         ? <Loader2 className="h-4 w-4 animate-spin" />
                                         : <CreditCard className="h-4 w-4" />}
-                                    Cancelar documento
+                                    {esLetra(d) ? 'Cancelar letra' : 'Cancelar documento'}
                                 </Button>
                             )}
                         </div>
@@ -448,6 +460,13 @@ export default function SaldoProveedoresPage() {
                 ocultarEliminar
                 onCerrar={() => setPago(null)}
                 onGuardado={buscar}
+            />
+
+            {/* Cancelar letra (Tipo_Doc 80) — registra amortización + asiento caja/banco. */}
+            <CancelarLetraDialog
+                letra={letraSel}
+                onCerrar={() => setLetraSel(null)}
+                onPagado={buscar}
             />
         </div>
     )

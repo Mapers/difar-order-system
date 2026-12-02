@@ -46,9 +46,11 @@
 :where(.dark) .bg-amber-50\/60,
 :where(.dark) .hover\:bg-amber-50\/60:hover { background-color: rgb(245 158 11 / 0.06); }
 :where(.dark) .bg-amber-50\/70 { background-color: rgb(245 158 11 / 0.07); }
+:where(.dark) .bg-amber-50\/80 { background-color: rgb(245 158 11 / 0.08); }
 :where(.dark) .from-amber-50 { --tw-gradient-from: rgb(245 158 11 / 0.1) var(--tw-gradient-from-position); --tw-gradient-to: rgb(245 158 11 / 0) var(--tw-gradient-to-position); --tw-gradient-stops: var(--tw-gradient-from), var(--tw-gradient-to); }
 :where(.dark) .bg-amber-100,
 :where(.dark) .hover\:bg-amber-100:hover { background-color: rgb(245 158 11 / 0.15); }
+:where(.dark) .hover\:bg-amber-100\/80:hover { background-color: rgb(245 158 11 / 0.12); }
 :where(.dark) .to-amber-100 { --tw-gradient-to: rgb(245 158 11 / 0.15) var(--tw-gradient-to-position); }
 :where(.dark) .bg-amber-200,
 :where(.dark) .group:hover .group-hover\:bg-amber-200 { background-color: rgb(245 158 11 / 0.22); }
@@ -60,6 +62,7 @@
 :where(.dark) .text-amber-800,
 :where(.dark) .hover\:text-amber-800:hover { color: #fcd34d; }
 :where(.dark) .text-amber-900 { color: #fde68a; }
+:where(.dark) .text-amber-950 { color: #fef3c7; }
 :where(.dark) .border-amber-100 { border-color: rgb(245 158 11 / 0.2); }
 :where(.dark) .divide-amber-100 > :not([hidden]) ~ :not([hidden]) { border-color: rgb(245 158 11 / 0.2); }
 :where(.dark) .border-amber-200 { border-color: rgb(245 158 11 / 0.3); }
@@ -100,10 +103,14 @@
 :where(.dark) .border-green-300 { border-color: rgb(34 197 94 / 0.4); }
 :where(.dark) .bg-emerald-50,
 :where(.dark) .hover\:bg-emerald-50:hover { background-color: rgb(16 185 129 / 0.1); }
+:where(.dark) .bg-emerald-50\/30 { background-color: rgb(16 185 129 / 0.03); }
 :where(.dark) .bg-emerald-50\/50 { background-color: rgb(16 185 129 / 0.05); }
+:where(.dark) .bg-emerald-50\/60 { background-color: rgb(16 185 129 / 0.06); }
+:where(.dark) .bg-emerald-50\/70 { background-color: rgb(16 185 129 / 0.07); }
 :where(.dark) .from-emerald-50 { --tw-gradient-from: rgb(16 185 129 / 0.1) var(--tw-gradient-from-position); --tw-gradient-to: rgb(16 185 129 / 0) var(--tw-gradient-to-position); --tw-gradient-stops: var(--tw-gradient-from), var(--tw-gradient-to); }
 :where(.dark) .bg-emerald-100,
 :where(.dark) .hover\:bg-emerald-100:hover { background-color: rgb(16 185 129 / 0.15); }
+:where(.dark) .hover\:bg-emerald-100\/70:hover { background-color: rgb(16 185 129 / 0.105); }
 :where(.dark) .bg-emerald-300 { background-color: rgb(16 185 129 / 0.3); }
 :where(.dark) .text-emerald-600 { color: #34d399; }
 :where(.dark) .text-emerald-700,
@@ -117,6 +124,7 @@
 :where(.dark) .border-emerald-300 { border-color: rgb(16 185 129 / 0.4); }
 :where(.dark) .bg-teal-50,
 :where(.dark) .hover\:bg-teal-50:hover { background-color: rgb(20 184 166 / 0.1); }
+:where(.dark) .to-teal-50 { --tw-gradient-to: rgb(20 184 166 / 0.1) var(--tw-gradient-to-position); }
 :where(.dark) .bg-teal-100 { background-color: rgb(20 184 166 / 0.15); }
 :where(.dark) .text-teal-600 { color: #2dd4bf; }
 :where(.dark) .text-teal-700 { color: #5eead4; }
@@ -131,13 +139,17 @@
 :where(.dark) .hover\:bg-sky-50:hover { background-color: rgb(14 165 233 / 0.1); }
 :where(.dark) .bg-sky-50\/50,
 :where(.dark) .hover\:bg-sky-50\/50:hover { background-color: rgb(14 165 233 / 0.05); }
+:where(.dark) .bg-sky-50\/70 { background-color: rgb(14 165 233 / 0.07); }
 :where(.dark) .from-sky-50 { --tw-gradient-from: rgb(14 165 233 / 0.1) var(--tw-gradient-from-position); --tw-gradient-to: rgb(14 165 233 / 0) var(--tw-gradient-to-position); --tw-gradient-stops: var(--tw-gradient-from), var(--tw-gradient-to); }
+:where(.dark) .to-sky-50 { --tw-gradient-to: rgb(14 165 233 / 0.1) var(--tw-gradient-to-position); }
 :where(.dark) .bg-sky-100,
 :where(.dark) .hover\:bg-sky-100:hover { background-color: rgb(14 165 233 / 0.15); }
+:where(.dark) .from-sky-100 { --tw-gradient-from: rgb(14 165 233 / 0.15) var(--tw-gradient-from-position); --tw-gradient-to: rgb(14 165 233 / 0) var(--tw-gradient-to-position); --tw-gradient-stops: var(--tw-gradient-from), var(--tw-gradient-to); }
 :where(.dark) .text-sky-600,
 :where(.dark) .hover\:text-sky-600:hover { color: #38bdf8; }
 :where(.dark) .text-sky-700,
 :where(.dark) .hover\:text-sky-700:hover { color: #7dd3fc; }
+:where(.dark) .text-sky-800 { color: #7dd3fc; }
 :where(.dark) .text-sky-900 { color: #bae6fd; }
 :where(.dark) .border-sky-200 { border-color: rgb(14 165 233 / 0.3); }
 :where(.dark) .border-sky-300 { border-color: rgb(14 165 233 / 0.4); }
@@ -155,8 +167,10 @@
 :where(.dark) .hover\:bg-blue-50\/70:hover { background-color: rgb(59 130 246 / 0.07); }
 :where(.dark) .bg-blue-50\/80 { background-color: rgb(59 130 246 / 0.08); }
 :where(.dark) .from-blue-50 { --tw-gradient-from: rgb(59 130 246 / 0.1) var(--tw-gradient-from-position); --tw-gradient-to: rgb(59 130 246 / 0) var(--tw-gradient-to-position); --tw-gradient-stops: var(--tw-gradient-from), var(--tw-gradient-to); }
+:where(.dark) .to-blue-50 { --tw-gradient-to: rgb(59 130 246 / 0.1) var(--tw-gradient-to-position); }
 :where(.dark) .bg-blue-100,
-:where(.dark) .hover\:bg-blue-100:hover { background-color: rgb(59 130 246 / 0.15); }
+:where(.dark) .hover\:bg-blue-100:hover,
+:where(.dark) .group:hover .group-hover\:bg-blue-100 { background-color: rgb(59 130 246 / 0.15); }
 :where(.dark) .from-blue-100 { --tw-gradient-from: rgb(59 130 246 / 0.15) var(--tw-gradient-from-position); --tw-gradient-to: rgb(59 130 246 / 0) var(--tw-gradient-to-position); --tw-gradient-stops: var(--tw-gradient-from), var(--tw-gradient-to); }
 :where(.dark) .hover\:bg-blue-200:hover,
 :where(.dark) .group:hover .group-hover\:bg-blue-200 { background-color: rgb(59 130 246 / 0.22); }
@@ -171,6 +185,7 @@
 :where(.dark) .text-blue-900,
 :where(.dark) .hover\:text-blue-900:hover,
 :where(.dark) .group:hover .group-hover\:text-blue-900 { color: #bfdbfe; }
+:where(.dark) .text-blue-950 { color: #dbeafe; }
 :where(.dark) .border-blue-50 { border-color: rgb(59 130 246 / 0.15); }
 :where(.dark) .border-blue-100 { border-color: rgb(59 130 246 / 0.2); }
 :where(.dark) .border-blue-200 { border-color: rgb(59 130 246 / 0.3); }
@@ -184,7 +199,8 @@
 :where(.dark) .to-indigo-50 { --tw-gradient-to: rgb(99 102 241 / 0.1) var(--tw-gradient-to-position); }
 :where(.dark) .bg-indigo-100,
 :where(.dark) .hover\:bg-indigo-100:hover { background-color: rgb(99 102 241 / 0.15); }
-:where(.dark) .to-indigo-200 { --tw-gradient-to: rgb(99 102 241 / 0.22) var(--tw-gradient-to-position); }
+:where(.dark) .to-indigo-100 { --tw-gradient-to: rgb(99 102 241 / 0.15) var(--tw-gradient-to-position); }
+:where(.dark) .bg-indigo-300 { background-color: rgb(99 102 241 / 0.3); }
 :where(.dark) .text-indigo-600 { color: #818cf8; }
 :where(.dark) .text-indigo-700 { color: #a5b4fc; }
 :where(.dark) .text-indigo-800,
@@ -201,11 +217,15 @@
 :where(.dark) .bg-violet-50\/50,
 :where(.dark) .hover\:bg-violet-50\/50:hover { background-color: rgb(139 92 246 / 0.05); }
 :where(.dark) .bg-violet-50\/60 { background-color: rgb(139 92 246 / 0.06); }
+:where(.dark) .bg-violet-50\/70 { background-color: rgb(139 92 246 / 0.07); }
+:where(.dark) .from-violet-50 { --tw-gradient-from: rgb(139 92 246 / 0.1) var(--tw-gradient-from-position); --tw-gradient-to: rgb(139 92 246 / 0) var(--tw-gradient-to-position); --tw-gradient-stops: var(--tw-gradient-from), var(--tw-gradient-to); }
 :where(.dark) .bg-violet-100,
 :where(.dark) .hover\:bg-violet-100:hover { background-color: rgb(139 92 246 / 0.15); }
 :where(.dark) .bg-violet-200 { background-color: rgb(139 92 246 / 0.22); }
-:where(.dark) .text-violet-600 { color: #a78bfa; }
+:where(.dark) .text-violet-600,
+:where(.dark) .hover\:text-violet-600:hover { color: #a78bfa; }
 :where(.dark) .text-violet-700 { color: #c4b5fd; }
+:where(.dark) .text-violet-800 { color: #c4b5fd; }
 :where(.dark) .text-violet-900 { color: #ddd6fe; }
 :where(.dark) .border-violet-100 { border-color: rgb(139 92 246 / 0.2); }
 :where(.dark) .border-violet-200 { border-color: rgb(139 92 246 / 0.3); }
@@ -214,7 +234,6 @@
 :where(.dark) .bg-purple-50,
 :where(.dark) .hover\:bg-purple-50:hover { background-color: rgb(168 85 247 / 0.1); }
 :where(.dark) .bg-purple-50\/50 { background-color: rgb(168 85 247 / 0.05); }
-:where(.dark) .to-purple-50 { --tw-gradient-to: rgb(168 85 247 / 0.1) var(--tw-gradient-to-position); }
 :where(.dark) .bg-purple-100,
 :where(.dark) .hover\:bg-purple-100:hover { background-color: rgb(168 85 247 / 0.15); }
 :where(.dark) .hover\:bg-purple-200:hover { background-color: rgb(168 85 247 / 0.22); }
@@ -233,13 +252,18 @@
 :where(.dark) .border-pink-200 { border-color: rgb(236 72 153 / 0.3); }
 :where(.dark) .border-pink-300 { border-color: rgb(236 72 153 / 0.4); }
 :where(.dark) .bg-rose-50 { background-color: rgb(244 63 94 / 0.1); }
+:where(.dark) .bg-rose-50\/80 { background-color: rgb(244 63 94 / 0.08); }
 :where(.dark) .bg-rose-100 { background-color: rgb(244 63 94 / 0.15); }
+:where(.dark) .hover\:bg-rose-100\/80:hover { background-color: rgb(244 63 94 / 0.12); }
 :where(.dark) .text-rose-600 { color: #fb7185; }
 :where(.dark) .text-rose-700 { color: #fda4af; }
+:where(.dark) .text-rose-800 { color: #fda4af; }
+:where(.dark) .border-rose-300 { border-color: rgb(244 63 94 / 0.4); }
 :where(.dark) .bg-slate-50,
 :where(.dark) .hover\:bg-slate-50:hover { background-color: hsl(var(--muted) / 1); }
 :where(.dark) .bg-slate-50\/60 { background-color: hsl(var(--muted) / 0.6); }
-:where(.dark) .bg-slate-100 { background-color: hsl(var(--muted) / 1); }
+:where(.dark) .bg-slate-100,
+:where(.dark) .hover\:bg-slate-100:hover { background-color: hsl(var(--muted) / 1); }
 :where(.dark) .bg-slate-200 { background-color: hsl(var(--accent)); }
 :where(.dark) .text-slate-700 { color: hsl(var(--foreground)); }
 :where(.dark) .text-slate-800 { color: hsl(var(--foreground)); }
@@ -251,11 +275,36 @@
 :where(.dark) .border-l-slate-300 { border-color: hsl(var(--border)); }
 :where(.dark) .from-slate-50 { --tw-gradient-from: hsl(var(--muted)) var(--tw-gradient-from-position); --tw-gradient-to: hsl(var(--muted) / 0) var(--tw-gradient-to-position); --tw-gradient-stops: var(--tw-gradient-from), var(--tw-gradient-to); }
 :where(.dark) .from-slate-100 { --tw-gradient-from: hsl(var(--muted)) var(--tw-gradient-from-position); --tw-gradient-to: hsl(var(--muted) / 0) var(--tw-gradient-to-position); --tw-gradient-stops: var(--tw-gradient-from), var(--tw-gradient-to); }
+:where(.dark) .bg-gray-50,
+:where(.dark) .hover\:bg-gray-50:hover { background-color: hsl(var(--muted) / 1); }
+:where(.dark) .bg-gray-100,
+:where(.dark) .hover\:bg-gray-100:hover { background-color: hsl(var(--muted) / 1); }
+:where(.dark) .bg-gray-200 { background-color: hsl(var(--accent)); }
+:where(.dark) .text-gray-700 { color: hsl(var(--foreground)); }
+:where(.dark) .text-gray-800,
+:where(.dark) .hover\:text-gray-800:hover { color: hsl(var(--foreground)); }
+:where(.dark) .text-gray-900 { color: hsl(var(--foreground)); }
+:where(.dark) .text-gray-600 { color: hsl(var(--muted-foreground)); }
+:where(.dark) .border-gray-200 { border-color: hsl(var(--border)); }
+:where(.dark) .border-gray-300 { border-color: hsl(var(--border)); }
 .dark .dark\:bg-slate-800 { background-color: hsl(var(--muted) / 1); }
 .dark .dark\:bg-slate-900 { background-color: hsl(var(--card) / 1); }
 .dark .dark\:bg-slate-900\/40 { background-color: hsl(var(--card) / 0.4); }
+.dark .dark\:bg-slate-900\/60 { background-color: hsl(var(--card) / 0.6); }
+.dark .dark\:bg-slate-950\/50 { background-color: hsl(var(--background) / 0.5); }
 .dark .dark\:border-slate-700 { border-color: hsl(var(--border)); }
 .dark .dark\:border-slate-800 { border-color: hsl(var(--border)); }
+.dark .dark\:bg-gray-600 { background-color: hsl(var(--input) / 1); }
+.dark .dark\:bg-gray-700 { background-color: hsl(var(--accent) / 1); }
+.dark .dark\:bg-gray-800,
+.dark .dark\:hover\:bg-gray-800:hover { background-color: hsl(var(--muted) / 1); }
 .dark .dark\:bg-gray-900 { background-color: hsl(var(--card) / 1); }
+.dark .dark\:bg-gray-900\/60 { background-color: hsl(var(--card) / 0.6); }
+.dark .dark\:bg-gray-950\/60 { background-color: hsl(var(--background) / 0.6); }
+.dark .dark\:border-gray-600 { border-color: hsl(var(--border)); }
 .dark .dark\:border-gray-700 { border-color: hsl(var(--border)); }
-:where(.dark) .bg-white { background-color: hsl(var(--card)); }
+.dark .dark\:border-gray-900 { border-color: hsl(var(--border)); }
+.dark .dark\:border-gray-950 { border-color: hsl(var(--border)); }
+:where(.dark) .bg-white,
+:where(.dark) .hover\:bg-white:hover { background-color: hsl(var(--card)); }
+:where(.dark) .text-black { color: hsl(var(--foreground)); }

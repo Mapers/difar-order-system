@@ -38,6 +38,19 @@ export const SaldoProveedoresService = {
         })
         return res.data?.data
     },
+    /** Cuentas de banco (para cancelar una letra por banco). */
+    bancos: async (): Promise<{ codigo: string; descripcion: string; numeroCuenta: string; moneda: string }[]> => {
+        const res = await apiClient.get('/reportes/saldo-proveedores/bancos', { headers: cabeceraSesion() })
+        return res.data?.data ?? []
+    },
+    /** Cancela (paga) una letra de proveedor completa. */
+    letraPagar: async (p: {
+        codProv: string; serie: string; numero: number | string; fecha: string;
+        via: 'caja' | 'banco'; banco?: string | null; observaciones?: string | null; usuario?: number | null
+    }): Promise<{ ref: number; mensaje: string }> => {
+        const res = await apiClient.post('/reportes/saldo-proveedores/letra-pagar', p, { headers: cabeceraSesion() })
+        return res.data?.data
+    },
 }
 
 /** Agrupa por proveedor (orden por nombre) y cada grupo por F. Vcto, como el reporte Access. */
