@@ -5,7 +5,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { useToast } from '@/components/ui/use-toast'
 import { Plus, Trash2, Save, Search, FilePlus2, Printer, Loader2, BookOpen } from 'lucide-react'
-import { ldaCombo, ldaListar, ldaObtener, ldaGuardar } from '@/app/api/libroDiarioAux'
+import { ldaCombo, ldaListar, ldaObtener, ldaGuardar, ldaEliminar, ldaEliminarDetalle } from '@/app/api/libroDiarioAux'
 import type { LdaLinea, LdaCabecera } from '@/app/types/libro-diario-aux-types'
 import { generarPdfDiarioAux } from '@/components/contabilidad/libro-diario-aux/pdfDiarioAuxFormato'
 import { PdfVistaPreviaDialog } from '@/components/reporte/PdfVistaPreviaDialog'
@@ -15,12 +15,44 @@ const MESES = Array.from({ length: 12 }, (_, i) => String(i + 1).padStart(2, '0'
 const hoy = () => new Date().toISOString().slice(0, 10)
 const soles = (n: number) => 'S/ ' + Number(n || 0).toFixed(2)
 const toArr = (r: any) => (Array.isArray(r?.data?.data) ? r.data.data : Array.isArray(r?.data) ? r.data : [])
-function lineaVacia(): LdaLinea {
-  return { tipoDoc: '', serie: '', numeroDoc: null, nombre: '', concepto: '', debe: 0, abono: 0, centroCostos: '', ctaContable: null, provision: 1, tipAmortiza: '00' }
-}
+function lineaVacia(): LdaLinea { return { tipoDoc: '', serie: '', numeroDoc: null, nombre: '', concepto: '', debe: 0, abono: 0, centroCostos: '', ctaContable: null, provision: 1, tipAmortiza: '00' } }
 
 const selCls = 'h-9 w-full rounded-md border border-input bg-background px-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/40'
 const inCls = 'h-9'
+
+// Autocomplete de razón social (clientes + proveedores), como el "Nombre" de Access.
+function BuscadorNombre({ value, desc, onPick }: { value: string | null; desc?: string; onPick: (codigo: string, nombre: string) => void }) {
+  const [q, setQ] = useState(value || '')
+  const [opts, setOpts] = useState<any[]>([])
+  const [open, setOpen] = useState(false)
+  useEffect(() => { setQ(value || '') }, [value])
+  useEffect(() => {
+    if (!open) return
+    const h = setTimeout(async () => {
+      if (!q || q.trim().length < 2) { setOpts([]); return }
+      try { const r = await ldaCombo('razon-social', { q: q.trim() }); setOpts(toArr(r)) } catch { /* noop */ }
+    }, 300)
+    return () => clearTimeout(h)
+  }, [q, open])
+  return (
+    <div className="relative">
+      <Input className={inCls} value={q} placeholder="RUC/Nombre"
+        onChange={e => { setQ(e.target.value); setOpen(true); onPick(e.target.value, desc || '') }}
+        onFocus={() => setOpen(true)} onBlur={() => setTimeout(() => setOpen(false), 150)} />
+      {desc && !open && <p className="truncate text-[10px] text-muted-foreground" title={desc}>{desc}</p>}
+      {open && opts.length > 0 && (
+        <div className="absolute z-50 mt-1 max-h-48 w-72 overflow-auto rounded-md border bg-popover shadow-lg">
+          {opts.map((o: any, k: number) => (
+            <button key={k} type="button" className="block w-full truncate px-2 py-1 text-left text-xs hover:bg-muted"
+              onMouseDown={() => { onPick(o.Codigo, o.Nombre); setQ(o.Codigo); setOpen(false) }}>
+              <span className="font-medium">{o.RUC || o.Codigo}</span> — {o.Nombre} <span className="text-muted-foreground">({o.relacion})</span>
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  )
+}
 
 export default function LibroDiarioAuxPage() {
   const { toast } = useToast()
@@ -30,20 +62,23 @@ export default function LibroDiarioAuxPage() {
   const [buscando, setBuscando] = useState(false)
   const [listado, setListado] = useState<any[]>([])
   const [verBuscar, setVerBuscar] = useState(false)
+  const [buscarQ, setBuscarQ] = useState('')
   const [pdfAbierto, setPdfAbierto] = useState(false)
 
   const [tiposAsiento, setTiposAsiento] = useState<any[]>([])
   const [tiposDoc, setTiposDoc] = useState<any[]>([])
   const [cuentas, setCuentas] = useState<any[]>([])
   const [centros, setCentros] = useState<any[]>([])
+  const [conceptos, setConceptos] = useState<string[]>([])
 
   useEffect(() => {
     (async () => {
       try {
-        const [ta, td, cc, ctas] = await Promise.all([
-          ldaCombo('tipo-asiento'), ldaCombo('tipo-documento'), ldaCombo('centro-costos'), ldaCombo('cuenta-contable'),
+        const [ta, td, cc, ctas, con] = await Promise.all([
+          ldaCombo('tipo-asiento'), ldaCombo('tipo-documento'), ldaCombo('centro-costos'), ldaCombo('cuenta-contable'), ldaCombo('concepto'),
         ])
         setTiposAsiento(toArr(ta)); setTiposDoc(toArr(td)); setCentros(toArr(cc)); setCuentas(toArr(ctas))
+        setConceptos(toArr(con).map((c: any) => c.Concepto).filter(Boolean))
       } catch { toast({ title: 'Error', description: 'No se pudieron cargar los combos', variant: 'destructive' }) }
     })()
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -55,7 +90,6 @@ export default function LibroDiarioAuxPage() {
 
   const setLinea = (i: number, patch: Partial<LdaLinea>) => setLineas(prev => prev.map((l, idx) => idx === i ? { ...l, ...patch } : l))
   const addLinea = () => setLineas(prev => [...prev, lineaVacia()])
-  const delLinea = (i: number) => setLineas(prev => prev.length > 1 ? prev.filter((_, idx) => idx !== i) : prev)
 
   const nuevo = () => {
     setCab({ item: null, numeroVoucher: null, fecha: hoy(), moneda: 'NSO', mes: MESES[new Date().getMonth()], anio: String(new Date().getFullYear()), glosa: '', tipoAsiento: 0, destino: 0 })
@@ -70,7 +104,7 @@ export default function LibroDiarioAuxPage() {
       const body = {
         item: cab.item || null, fecha: cab.fecha, numero: cab.numeroVoucher || null,
         moneda: cab.moneda, mes: cab.mes, anio: cab.anio, glosa: cab.glosa, tipoAsiento: cab.tipoAsiento, destino: cab.destino,
-        lineas: lineas.map(l => ({ ...l, numeroDoc: l.numeroDoc ? Number(l.numeroDoc) : null, ctaContable: l.ctaContable ? Number(l.ctaContable) : null, debe: Number(l.debe || 0), abono: Number(l.abono || 0) })),
+        lineas: lineas.map(l => ({ idDetalle: l.idDetalle, tipoDoc: l.tipoDoc, serie: l.serie, numeroDoc: l.numeroDoc ? Number(l.numeroDoc) : null, nombre: l.nombre, concepto: l.concepto, debe: Number(l.debe || 0), abono: Number(l.abono || 0), centroCostos: l.centroCostos, ctaContable: l.ctaContable ? Number(l.ctaContable) : null, idGalpon: l.idGalpon, fecEmision: l.fecEmision, fecVcto: l.fecVcto, provision: l.provision, tipAmortiza: l.tipAmortiza, codvend: l.codvend })),
       }
       const r = await ldaGuardar(body)
       const d = r?.data?.data || r?.data
@@ -81,12 +115,41 @@ export default function LibroDiarioAuxPage() {
     } finally { setGuardando(false) }
   }, [cab, lineas, diferencia])
 
-  const buscar = async () => {
-    setBuscando(true); setVerBuscar(true)
-    try { const r = await ldaListar({ anio: cab.anio, mes: cab.mes }); setListado(toArr(r)) }
+  const eliminarRegistro = async () => {
+    if (!cab.item) return toast({ title: 'Nada que eliminar', description: 'Abre primero un asiento guardado', variant: 'destructive' })
+    if (!window.confirm(`¿Eliminar el asiento ${cab.item} (voucher ${cab.numeroVoucher})? Se borran también sus movimientos del mayor y kardex.`)) return
+    try {
+      const r = await ldaEliminar(cab.item)
+      toast({ title: 'Eliminado', description: (r?.data?.data || r?.data)?.mensaje || 'Asiento eliminado' })
+      nuevo()
+    } catch (e: any) { toast({ title: 'Error', description: e?.response?.data?.message || 'No se pudo eliminar', variant: 'destructive' }) }
+  }
+
+  const eliminaDetalle = async () => {
+    const marcadas = lineas.filter(l => (l as any)._sel)
+    if (!marcadas.length) return toast({ title: 'Marque líneas', description: 'Seleccione con el check las líneas a eliminar', variant: 'destructive' })
+    const idsPersistidas = marcadas.filter(l => l.idDetalle).map(l => l.idDetalle as number)
+    if (cab.item && idsPersistidas.length) {
+      try {
+        await ldaEliminarDetalle(cab.item, { ids: idsPersistidas })
+        await abrir(cab.item)
+        toast({ title: 'Líneas eliminadas', description: `${idsPersistidas.length} línea(s) y asiento repropagado` })
+        return
+      } catch (e: any) { return toast({ title: 'Error', description: e?.response?.data?.message || 'No se pudo eliminar el detalle', variant: 'destructive' }) }
+    }
+    // líneas nuevas (o asiento sin guardar): quitar local
+    const quedan = lineas.filter(l => !(l as any)._sel)
+    setLineas(quedan.length ? quedan : [lineaVacia()])
+    toast({ title: 'Líneas quitadas' })
+  }
+
+  const cargarBusqueda = async (q: string) => {
+    setBuscando(true)
+    try { const r = await ldaListar(q.trim() ? { q: q.trim() } : {}); setListado(toArr(r)) } // sin mes/año = todos, como Access
     catch { toast({ title: 'Error', description: 'No se pudo buscar', variant: 'destructive' }) }
     finally { setBuscando(false) }
   }
+  const buscar = () => { setVerBuscar(true); cargarBusqueda(buscarQ) }
 
   const abrir = async (item: number) => {
     try {
@@ -102,7 +165,6 @@ export default function LibroDiarioAuxPage() {
 
   return (
     <div className="space-y-4 p-3 sm:p-5">
-      {/* Header estilo contabilidad */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div className="flex min-w-0 items-start gap-3">
           <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-blue-600 to-indigo-600 text-white shadow-md shadow-blue-600/25"><BookOpen className="h-5 w-5" /></span>
@@ -116,6 +178,7 @@ export default function LibroDiarioAuxPage() {
           <Button variant="outline" onClick={nuevo}><FilePlus2 className="mr-2 h-4 w-4" /> Nuevo</Button>
           <Button variant="outline" onClick={buscar}><Search className="mr-2 h-4 w-4" /> Buscar</Button>
           <Button variant="outline" onClick={() => setPdfAbierto(true)}><Printer className="mr-2 h-4 w-4" /> Imprimir</Button>
+          <Button variant="outline" className="border-red-300 text-red-600 hover:bg-red-50 dark:border-red-900 dark:text-red-400 dark:hover:bg-red-950/40" onClick={eliminarRegistro} disabled={!cab.item}><Trash2 className="mr-2 h-4 w-4" /> Eliminar</Button>
           <Button onClick={guardar} disabled={guardando} className="bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-md shadow-blue-600/25 hover:from-blue-700 hover:to-indigo-700">
             {guardando ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Save className="mr-2 h-4 w-4" />} Guardar y nuevo
           </Button>
@@ -145,58 +208,72 @@ export default function LibroDiarioAuxPage() {
 
       {/* Detalle */}
       <div className="rounded-2xl border bg-card p-3 shadow-md shadow-slate-900/5 dark:shadow-black/30 sm:p-4">
-        <div className="mb-3 flex items-center justify-between">
+        <div className="mb-3 flex items-center justify-between gap-2">
           <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Detalle</p>
-          <Button size="sm" variant="outline" onClick={addLinea}><Plus className="mr-1 h-4 w-4" /> Agregar línea</Button>
+          <div className="flex gap-2">
+            <Button size="sm" variant="outline" className="border-red-300 text-red-600 hover:bg-red-50 dark:border-red-900 dark:text-red-400 dark:hover:bg-red-950/40" onClick={eliminaDetalle}><Trash2 className="mr-1 h-4 w-4" /> Elimina Detalle</Button>
+            <Button size="sm" variant="outline" onClick={addLinea}><Plus className="mr-1 h-4 w-4" /> Agregar línea</Button>
+          </div>
         </div>
+        <datalist id="dl-concepto">{conceptos.map((c, i) => <option key={i} value={c} />)}</datalist>
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[920px] text-xs">
+          <table className="w-full min-w-[960px] text-xs">
             <thead><tr className="border-b text-left text-muted-foreground">
+              <th className="p-1.5 w-8"></th>
               <th className="p-1.5 font-medium">Tipo Doc</th><th className="p-1.5 font-medium">Serie</th><th className="p-1.5 font-medium">Nro Doc</th>
-              <th className="p-1.5 font-medium">Nombre (código)</th><th className="p-1.5 font-medium">Concepto</th>
+              <th className="p-1.5 font-medium">Nombre</th><th className="p-1.5 font-medium">Concepto</th>
               <th className="p-1.5 font-medium">Cuenta</th><th className="p-1.5 font-medium">Cº Costos</th>
-              <th className="p-1.5 text-right font-medium">Cargo</th><th className="p-1.5 text-right font-medium">Abono</th><th></th>
+              <th className="p-1.5 text-right font-medium">Cargo</th><th className="p-1.5 text-right font-medium">Abono</th>
             </tr></thead>
             <tbody>
               {lineas.map((l, i) => (
                 <tr key={i} className="border-b hover:bg-muted/40">
+                  <td className="p-1 text-center"><input type="checkbox" className="h-4 w-4 accent-red-600" checked={!!(l as any)._sel} onChange={e => setLinea(i, { _sel: e.target.checked } as any)} /></td>
                   <td className="p-1"><select className={selCls} value={l.tipoDoc || ''} onChange={e => setLinea(i, { tipoDoc: e.target.value })}><option value=""></option>{tiposDoc.map((t: any, k: number) => <option key={k} value={t.Cod_Tipo ?? t.codigo}>{t.Cod_Tipo ?? t.codigo}</option>)}</select></td>
                   <td className="p-1"><Input className={inCls} value={l.serie || ''} onChange={e => setLinea(i, { serie: e.target.value })} /></td>
                   <td className="p-1"><Input className={inCls} value={l.numeroDoc ?? ''} onChange={e => setLinea(i, { numeroDoc: e.target.value ? Number(e.target.value) : null })} /></td>
-                  <td className="p-1"><Input className={inCls} value={l.nombre || ''} onChange={e => setLinea(i, { nombre: e.target.value })} placeholder="RUC/DNI" /></td>
-                  <td className="p-1"><Input className={inCls} value={l.concepto || ''} onChange={e => setLinea(i, { concepto: e.target.value })} /></td>
+                  <td className="p-1 min-w-[180px]"><BuscadorNombre value={l.nombre} desc={l.nombreDesc} onPick={(cod, nom) => setLinea(i, { nombre: cod, nombreDesc: nom })} /></td>
+                  <td className="p-1"><Input className={inCls} list="dl-concepto" value={l.concepto || ''} onChange={e => setLinea(i, { concepto: e.target.value })} /></td>
                   <td className="p-1"><select className={selCls} value={l.ctaContable ?? ''} onChange={e => setLinea(i, { ctaContable: e.target.value ? Number(e.target.value) : null })}><option value=""></option>{cuentas.map((c: any, k: number) => <option key={k} value={c.IdCtaContable}>{c.Cod_Contab} - {c.Descripcion}</option>)}</select></td>
                   <td className="p-1"><select className={selCls} value={l.centroCostos || ''} onChange={e => setLinea(i, { centroCostos: e.target.value })}><option value=""></option>{centros.map((c: any, k: number) => <option key={k} value={c.CodCentroCostos}>{c.Descripcion}</option>)}</select></td>
                   <td className="p-1"><Input className={`${inCls} text-right`} value={l.debe ?? 0} onChange={e => setLinea(i, { debe: Number(e.target.value || 0) })} /></td>
                   <td className="p-1"><Input className={`${inCls} text-right`} value={l.abono ?? 0} onChange={e => setLinea(i, { abono: Number(e.target.value || 0) })} /></td>
-                  <td className="p-1 text-center"><button onClick={() => delLinea(i)} className="text-red-500 hover:text-red-600"><Trash2 className="h-4 w-4" /></button></td>
                 </tr>
               ))}
             </tbody>
             <tfoot>
-              <tr className="border-t font-semibold"><td className="p-1.5" colSpan={7}>Totales</td><td className="p-1.5 text-right">{soles(totalDebe)}</td><td className="p-1.5 text-right">{soles(totalAbono)}</td><td></td></tr>
-              <tr className={diferencia === 0 ? 'text-green-600' : 'text-red-600'}><td className="p-1.5" colSpan={7}>Diferencia</td><td className="p-1.5 text-right" colSpan={2}>{soles(diferencia)}</td><td></td></tr>
+              <tr className="border-t font-semibold"><td className="p-1.5" colSpan={8}>Totales</td><td className="p-1.5 text-right">{soles(totalDebe)}</td><td className="p-1.5 text-right">{soles(totalAbono)}</td></tr>
+              <tr className={diferencia === 0 ? 'text-green-600' : 'text-red-600'}><td className="p-1.5" colSpan={8}>Diferencia</td><td className="p-1.5 text-right" colSpan={2}>{soles(diferencia)}</td></tr>
             </tfoot>
           </table>
         </div>
+        <p className="mt-2 text-[11px] text-muted-foreground">Marca el check de una o más líneas y pulsa <b>Elimina Detalle</b> para quitarlas (si el asiento está guardado, se borran en base y se repropaga).</p>
       </div>
 
-      {/* Modal Buscar */}
+      {/* Modal Buscar (todos los meses, como Access) */}
       {verBuscar && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40" onClick={() => setVerBuscar(false)}>
-          <div className="w-[780px] max-h-[80vh] overflow-auto rounded-2xl border bg-card p-4 shadow-xl" onClick={e => e.stopPropagation()}>
-            <p className="mb-3 text-sm font-semibold">Buscar asiento — {cab.mes}/{cab.anio}</p>
+          <div className="w-[820px] max-h-[82vh] overflow-auto rounded-2xl border bg-card p-4 shadow-xl" onClick={e => e.stopPropagation()}>
+            <div className="mb-3 flex items-center gap-2">
+              <p className="text-sm font-semibold">Buscar asiento</p>
+              <div className="relative ml-auto w-72">
+                <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
+                <Input className="h-9 pl-9" placeholder="Glosa, voucher, RUC o documento…" value={buscarQ}
+                  onChange={e => setBuscarQ(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') cargarBusqueda(buscarQ) }} />
+              </div>
+              <Button size="sm" onClick={() => cargarBusqueda(buscarQ)}>Buscar</Button>
+            </div>
             {buscando ? <div className="flex items-center gap-2 text-sm"><Loader2 className="h-4 w-4 animate-spin" /> Cargando…</div> : (
               <table className="w-full text-xs">
-                <thead><tr className="border-b text-left text-muted-foreground"><th className="p-1.5">Voucher</th><th className="p-1.5">Fecha</th><th className="p-1.5">Glosa</th><th className="p-1.5 text-right">Debe</th><th className="p-1.5 text-right">Abono</th><th></th></tr></thead>
+                <thead><tr className="border-b text-left text-muted-foreground"><th className="p-1.5">Voucher</th><th className="p-1.5">Fecha</th><th className="p-1.5">Mes</th><th className="p-1.5">Glosa</th><th className="p-1.5 text-right">Debe</th><th className="p-1.5 text-right">Abono</th><th></th></tr></thead>
                 <tbody>{listado.map((a: any) => (
                   <tr key={a.Item} className="border-b hover:bg-muted/50">
-                    <td className="p-1.5">{a.numeroVoucher}</td><td className="p-1.5">{(a.Fecha || '').slice?.(0, 10)}</td>
-                    <td className="p-1.5">{a.glosa}{a.es_nc_web ? ' (NC web)' : ''}</td>
+                    <td className="p-1.5">{a.numeroVoucher}</td><td className="p-1.5">{(a.Fecha || '').slice?.(0, 10)}</td><td className="p-1.5">{a.mes}/{a.anio}</td>
+                    <td className="p-1.5 max-w-[260px] truncate" title={a.glosa}>{a.glosa}{a.es_nc_web ? ' (NC web)' : ''}</td>
                     <td className="p-1.5 text-right">{soles(a.totalDebe)}</td><td className="p-1.5 text-right">{soles(a.totalAbono)}</td>
                     <td className="p-1.5"><Button size="sm" variant="outline" disabled={!!a.es_nc_web} onClick={() => abrir(a.Item)}>Abrir</Button></td>
                   </tr>))}
-                  {!listado.length && <tr><td colSpan={6} className="p-3 text-center text-muted-foreground">Sin asientos en el periodo.</td></tr>}
+                  {!listado.length && <tr><td colSpan={7} className="p-3 text-center text-muted-foreground">Sin resultados.</td></tr>}
                 </tbody>
               </table>
             )}
@@ -204,10 +281,8 @@ export default function LibroDiarioAuxPage() {
         </div>
       )}
 
-      {/* Modal PDF (estándar de contabilidad) */}
       <PdfVistaPreviaDialog
-        abierto={pdfAbierto}
-        onCerrar={() => setPdfAbierto(false)}
+        abierto={pdfAbierto} onCerrar={() => setPdfAbierto(false)}
         titulo="Imprimir Libro Diario Auxiliar"
         archivoDefecto={`libro-diario-aux-${cab.item ?? 'nuevo'}.pdf`}
         defecto={{ titulo: `Libro Diario Auxiliar - Asiento ${cab.item ?? 'nuevo'}`, nota: '', color: '#163161', tamanoLetra: 'normal' } as OpcionesPdfReporte}
