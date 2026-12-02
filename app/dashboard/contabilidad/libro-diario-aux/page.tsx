@@ -67,7 +67,10 @@ export default function LibroDiarioAuxPage() {
   const [listado, setListado] = useState<any[]>([])
   const [verBuscar, setVerBuscar] = useState(false)
   const [buscarQ, setBuscarQ] = useState('')
+  const [fDesde, setFDesde] = useState('')
+  const [fHasta, setFHasta] = useState('')
   const [pdfAbierto, setPdfAbierto] = useState(false)
+  const [soloLectura, setSoloLectura] = useState(false)
 
   const [tiposAsiento, setTiposAsiento] = useState<any[]>([])
   const [tiposDoc, setTiposDoc] = useState<any[]>([])
@@ -103,6 +106,7 @@ export default function LibroDiarioAuxPage() {
   const nuevo = () => {
     setCab({ item: null, numeroVoucher: null, fecha: hoy(), moneda: 'NSO', mes: MESES[new Date().getMonth()], anio: String(new Date().getFullYear()), glosa: '', tipoAsiento: 0, destino: 0 })
     setLineas([lineaVacia()])
+    setSoloLectura(false)
   }
 
   const guardar = useCallback(async (reset = true) => {
@@ -171,13 +175,14 @@ export default function LibroDiarioAuxPage() {
   // Filtrado en cliente: instantáneo, sin llamar al backend por cada tecla.
   const listadoFiltrado = useMemo(() => {
     const q = buscarQ.trim().toLowerCase()
-    if (!q) return listado
-    return listado.filter((a: any) =>
-      String(a.numeroVoucher ?? '').includes(q) ||
-      String(a.Item ?? '').includes(q) ||
-      (a.glosa || '').toLowerCase().includes(q) ||
-      String(a.Fecha ?? '').includes(q))
-  }, [listado, buscarQ])
+    return listado.filter((a: any) => {
+      const f = String(a.Fecha ?? '').slice(0, 10)
+      if (fDesde && f < fDesde) return false
+      if (fHasta && f > fHasta) return false
+      if (!q) return true
+      return String(a.numeroVoucher ?? '').includes(q) || String(a.Item ?? '').includes(q) || (a.glosa || '').toLowerCase().includes(q) || f.includes(q)
+    })
+  }, [listado, buscarQ, fDesde, fHasta])
 
   const abrir = async (item: number) => {
     try {
@@ -187,6 +192,7 @@ export default function LibroDiarioAuxPage() {
       if (!c) return
       setCab({ item: c.Item ?? c.item, numeroVoucher: c.numeroVoucher, fecha: (c.Fecha || '').slice?.(0, 10) || c.Fecha, moneda: c.Moneda || 'NSO', mes: c.mes, anio: c.anio, glosa: c.glosa, tipoAsiento: Number(c.tipoAsiento || 0), destino: Number(c.destino || 0) })
       setLineas(det.length ? det.map((x: any) => ({ idDetalle: x.idDetalle, tipoDoc: x.tipoDoc, serie: x.serie, numeroDoc: x.numeroDoc, nombre: x.nombre, nombreDesc: x.nombreDesc, concepto: x.concepto, debe: Number(x.debe || 0), abono: Number(x.abono || 0), centroCostos: x.centroCostos, ctaContable: x.ctaContable, codContable: x.codContable, fecEmision: x.fecEmision, fecVcto: x.fecVcto, provision: x.provision, tipAmortiza: x.tipAmortiza, codvend: x.codvend })) : [lineaVacia()])
+      setSoloLectura(Number(c.es_nc_web) === 1)
       setVerBuscar(false)
     } catch { toast({ title: 'Error', description: 'No se pudo abrir el asiento', variant: 'destructive' }) }
   }
@@ -211,18 +217,24 @@ export default function LibroDiarioAuxPage() {
         <div className="flex flex-wrap gap-2">
           <Button variant="outline" size="sm" onClick={nuevo}><FilePlus2 className="mr-1.5 h-4 w-4" /> Nuevo</Button>
           <Button variant="outline" size="sm" onClick={buscar}><Search className="mr-1.5 h-4 w-4" /> Buscar</Button>
-          <Button variant="outline" size="sm" onClick={modificar} disabled={!cab.item || guardando}><Pencil className="mr-1.5 h-4 w-4" /> Modificar</Button>
-          <Button variant="outline" size="sm" onClick={actualizar} disabled={!cab.item || guardando}><RefreshCw className="mr-1.5 h-4 w-4" /> Actualiza</Button>
+          <Button variant="outline" size="sm" onClick={modificar} disabled={!cab.item || guardando || soloLectura}><Pencil className="mr-1.5 h-4 w-4" /> Modificar</Button>
+          <Button variant="outline" size="sm" onClick={actualizar} disabled={!cab.item || guardando || soloLectura}><RefreshCw className="mr-1.5 h-4 w-4" /> Actualiza</Button>
           <Button variant="outline" size="sm" onClick={() => router.push('/dashboard/contabilidad/personas-empresas')}><Users className="mr-1.5 h-4 w-4" /> Personas y Empresas</Button>
           <Button variant="outline" size="sm" onClick={() => setPdfAbierto(true)}><Printer className="mr-1.5 h-4 w-4" /> Imprimir</Button>
-          <Button variant="outline" size="sm" className="border-red-300 text-red-600 hover:bg-red-50 dark:border-red-900 dark:text-red-400 dark:hover:bg-red-950/40" onClick={eliminarRegistro} disabled={!cab.item}><Trash2 className="mr-1.5 h-4 w-4" /> Eliminar</Button>
+          <Button variant="outline" size="sm" className="border-red-300 text-red-600 hover:bg-red-50 dark:border-red-900 dark:text-red-400 dark:hover:bg-red-950/40" onClick={eliminarRegistro} disabled={!cab.item || soloLectura}><Trash2 className="mr-1.5 h-4 w-4" /> Eliminar</Button>
           <Button variant="outline" size="sm" onClick={cerrar}><X className="mr-1.5 h-4 w-4" /> Cerrar</Button>
-          <Button size="sm" onClick={() => guardar(true)} disabled={guardando} className="bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-md shadow-blue-600/25 hover:from-blue-700 hover:to-indigo-700">
+          <Button size="sm" onClick={() => guardar(true)} disabled={guardando || soloLectura} className="bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-md shadow-blue-600/25 hover:from-blue-700 hover:to-indigo-700">
             {guardando ? <Loader2 className="mr-1.5 h-4 w-4 animate-spin" /> : <Save className="mr-1.5 h-4 w-4" />} Guardar y nuevo
           </Button>
         </div>
       </div>
 
+      {soloLectura && (
+        <div className="flex items-center gap-2 rounded-xl border border-purple-300 bg-purple-50 px-3 py-2 text-sm text-purple-800 dark:border-purple-900 dark:bg-purple-950/40 dark:text-purple-200">
+          <span className="font-semibold">Solo lectura</span> · asiento de Nota de Crédito del sistema web. Para modificarlo usa <b>Procesar Nota de Crédito</b>.
+        </div>
+      )}
+      <fieldset disabled={soloLectura} className="m-0 min-w-0 space-y-4 border-0 p-0">
       {/* Cabecera */}
       <div className="rounded-2xl border bg-card p-3 shadow-md shadow-slate-900/5 dark:shadow-black/30 sm:p-4">
         <p className="mb-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Cabecera del asiento</p>
@@ -295,6 +307,7 @@ export default function LibroDiarioAuxPage() {
         </div>
         <p className="mt-2 text-[11px] text-muted-foreground">Marca el check de una o más líneas y pulsa <b>Elimina Detalle</b> para quitarlas (si el asiento está guardado, se borran en base y se repropaga).</p>
       </div>
+      </fieldset>
 
       {/* Modal Buscar — intuitivo: busca en vivo, todos los meses, clic para abrir */}
       {verBuscar && (
@@ -306,10 +319,17 @@ export default function LibroDiarioAuxPage() {
               {!buscando && <span className="rounded-full bg-muted px-2 py-0.5 text-[11px] text-muted-foreground">{listadoFiltrado.length}</span>}
               <button onClick={() => setVerBuscar(false)} className="ml-auto text-muted-foreground hover:text-foreground"><X className="h-5 w-5" /></button>
             </div>
-            <div className="border-b p-3">
+            <div className="space-y-2 border-b p-3">
               <div className="relative">
                 <Search className="pointer-events-none absolute left-3 top-3 h-4 w-4 text-muted-foreground" />
-                <Input autoFocus className="h-10 pl-9" placeholder="Escribe glosa, voucher, RUC, nombre o documento… (busca en todos los meses)" value={buscarQ} onChange={e => setBuscarQ(e.target.value)} />
+                <Input autoFocus className="h-10 pl-9" placeholder="Escribe glosa, voucher o fecha… (busca en todos los meses)" value={buscarQ} onChange={e => setBuscarQ(e.target.value)} />
+              </div>
+              <div className="flex flex-wrap items-center gap-2 text-xs">
+                <span className="text-muted-foreground">Fecha:</span>
+                <Input type="date" className="h-8 w-[150px]" value={fDesde} onChange={e => setFDesde(e.target.value)} />
+                <span className="text-muted-foreground">a</span>
+                <Input type="date" className="h-8 w-[150px]" value={fHasta} onChange={e => setFHasta(e.target.value)} />
+                {(fDesde || fHasta) && <button type="button" className="text-blue-600 hover:underline" onClick={() => { setFDesde(''); setFHasta('') }}>limpiar</button>}
               </div>
             </div>
             <div className="flex-1 overflow-auto">
@@ -323,16 +343,18 @@ export default function LibroDiarioAuxPage() {
                     <th className="p-2">Voucher</th><th className="p-2">Fecha</th><th className="p-2">Glosa</th><th className="p-2 text-right">Debe</th><th className="p-2 text-right">Abono</th><th className="p-2 text-center">Estado</th>
                   </tr></thead>
                   <tbody>{listadoFiltrado.map((a: any) => (
-                    <tr key={a.Item} onClick={() => !a.es_nc_web && abrir(a.Item)} title={a.es_nc_web ? 'Asiento de NC del sistema web' : 'Clic para seleccionar/abrir'} className={`border-b ${a.es_nc_web ? 'opacity-60' : 'cursor-pointer hover:bg-blue-50/70 dark:hover:bg-blue-950/30'}`}>
+                    <tr key={a.Item} onClick={() => abrir(a.Item)} title={a.es_nc_web ? 'Asiento de NC — se abre en solo lectura' : 'Clic para abrir'} className="cursor-pointer border-b hover:bg-blue-50/70 dark:hover:bg-blue-950/30">
                       <td className="p-2 font-medium">{a.numeroVoucher}</td>
                       <td className="p-2 whitespace-nowrap">{(a.Fecha || '').slice?.(0, 10)}</td>
                       <td className="p-2 max-w-[300px] truncate" title={a.glosa}>{a.glosa || <span className="text-muted-foreground">(sin glosa)</span>}</td>
                       <td className="p-2 text-right">{soles(a.totalDebe)}</td>
                       <td className="p-2 text-right">{soles(a.totalAbono)}</td>
                       <td className="p-2 text-center">
-                        {a.es_nc_web ? <span className="rounded-full bg-purple-100 px-2 py-0.5 text-[10px] text-purple-700 dark:bg-purple-950 dark:text-purple-300">NC web</span>
-                          : a.cuadrado ? <span className="rounded-full bg-green-100 px-2 py-0.5 text-[10px] text-green-700 dark:bg-green-950 dark:text-green-300">cuadra</span>
+                        <span className="inline-flex items-center gap-1">
+                          {a.cuadrado ? <span className="rounded-full bg-green-100 px-2 py-0.5 text-[10px] text-green-700 dark:bg-green-950 dark:text-green-300">cuadra</span>
                             : <span className="rounded-full bg-red-100 px-2 py-0.5 text-[10px] text-red-700 dark:bg-red-950 dark:text-red-300">descuadra</span>}
+                          {!!a.es_nc_web && <span className="rounded-full bg-purple-100 px-2 py-0.5 text-[10px] text-purple-700 dark:bg-purple-950 dark:text-purple-300" title="Nota de Crédito del sistema web">NC</span>}
+                        </span>
                       </td>
                     </tr>))}
                   </tbody>
