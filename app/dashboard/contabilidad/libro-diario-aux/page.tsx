@@ -15,7 +15,9 @@ import { OpcionesPdfReporte } from '@/components/reporte/pdfOpciones'
 const MESES = Array.from({ length: 12 }, (_, i) => String(i + 1).padStart(2, '0'))
 const hoy = () => new Date().toISOString().slice(0, 10)
 const soles = (n: number) => 'S/ ' + Number(n || 0).toFixed(2)
-const toArr = (r: any) => (Array.isArray(r?.data?.data) ? r.data.data : Array.isArray(r?.data) ? r.data : [])
+// El backend de contabilidad envuelve como { data: { data: <resultado> } } -> se lee res.data.data.data
+const unwrap = (r: any) => (r?.data?.data?.data ?? r?.data?.data ?? r?.data)
+const toArr = (r: any) => { const v = unwrap(r); return Array.isArray(v) ? v : [] }
 function lineaVacia(): LdaLinea { return { tipoDoc: '', serie: '', numeroDoc: null, nombre: '', concepto: '', debe: 0, abono: 0, centroCostos: '', ctaContable: null, provision: 1, tipAmortiza: '00' } }
 
 const selCls = 'h-9 w-full rounded-md border border-input bg-background px-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/40'
@@ -114,7 +116,7 @@ export default function LibroDiarioAuxPage() {
         lineas: lineas.map(l => ({ idDetalle: l.idDetalle, tipoDoc: l.tipoDoc, serie: l.serie, numeroDoc: l.numeroDoc ? Number(l.numeroDoc) : null, nombre: l.nombre, concepto: l.concepto, debe: Number(l.debe || 0), abono: Number(l.abono || 0), centroCostos: l.centroCostos, ctaContable: l.ctaContable ? Number(l.ctaContable) : null, idGalpon: l.idGalpon, fecEmision: l.fecEmision, fecVcto: l.fecVcto, provision: l.provision, tipAmortiza: l.tipAmortiza, codvend: l.codvend })),
       }
       const r = await ldaGuardar(body)
-      const d = r?.data?.data || r?.data
+      const d = unwrap(r)
       const nuevoItem = d?.item ?? cab.item ?? null
       toast({ title: 'Guardado', description: d?.mensaje || 'Asiento registrado' })
       if (reset) nuevo()
@@ -130,7 +132,7 @@ export default function LibroDiarioAuxPage() {
     if (!window.confirm(`¿Eliminar el asiento ${cab.item} (voucher ${cab.numeroVoucher})? Se borran también sus movimientos del mayor y kardex.`)) return
     try {
       const r = await ldaEliminar(cab.item)
-      toast({ title: 'Eliminado', description: (r?.data?.data || r?.data)?.mensaje || 'Asiento eliminado' })
+      toast({ title: 'Eliminado', description: unwrap(r)?.mensaje || 'Asiento eliminado' })
       nuevo()
     } catch (e: any) { toast({ title: 'Error', description: e?.response?.data?.message || 'No se pudo eliminar', variant: 'destructive' }) }
   }
@@ -159,12 +161,19 @@ export default function LibroDiarioAuxPage() {
     catch { toast({ title: 'Error', description: 'No se pudo buscar', variant: 'destructive' }) }
     finally { setBuscando(false) }
   }
-  const buscar = () => { setVerBuscar(true); cargarBusqueda(buscarQ) }
+  const buscar = () => setVerBuscar(true)
+  // Buscador intuitivo: al abrir carga todo y, mientras tipeas, filtra en vivo (debounce).
+  useEffect(() => {
+    if (!verBuscar) return
+    const h = setTimeout(() => cargarBusqueda(buscarQ), 300)
+    return () => clearTimeout(h)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [buscarQ, verBuscar])
 
   const abrir = async (item: number) => {
     try {
       const r = await ldaObtener(item)
-      const d = r?.data?.data || r?.data
+      const d = unwrap(r)
       const c = d?.cabecera; const det = d?.detalle || []
       if (!c) return
       setCab({ item: c.Item ?? c.item, numeroVoucher: c.numeroVoucher, fecha: (c.Fecha || '').slice?.(0, 10) || c.Fecha, moneda: c.Moneda || 'NSO', mes: c.mes, anio: c.anio, glosa: c.glosa, tipoAsiento: Number(c.tipoAsiento || 0), destino: Number(c.destino || 0) })
@@ -278,33 +287,50 @@ export default function LibroDiarioAuxPage() {
         <p className="mt-2 text-[11px] text-muted-foreground">Marca el check de una o más líneas y pulsa <b>Elimina Detalle</b> para quitarlas (si el asiento está guardado, se borran en base y se repropaga).</p>
       </div>
 
-      {/* Modal Buscar (todos los meses, como Access) */}
+      {/* Modal Buscar — intuitivo: busca en vivo, todos los meses, clic para abrir */}
       {verBuscar && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40" onClick={() => setVerBuscar(false)}>
-          <div className="w-[820px] max-h-[82vh] overflow-auto rounded-2xl border bg-card p-4 shadow-xl" onClick={e => e.stopPropagation()}>
-            <div className="mb-3 flex items-center gap-2">
-              <p className="text-sm font-semibold">Buscar asiento</p>
-              <div className="relative ml-auto w-72">
-                <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
-                <Input className="h-9 pl-9" placeholder="Glosa, voucher, RUC o documento…" value={buscarQ}
-                  onChange={e => setBuscarQ(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') cargarBusqueda(buscarQ) }} />
-              </div>
-              <Button size="sm" onClick={() => cargarBusqueda(buscarQ)}>Buscar</Button>
+        <div className="fixed inset-0 z-50 flex items-start justify-center bg-black/40 p-4 pt-16" onClick={() => setVerBuscar(false)}>
+          <div className="flex max-h-[80vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border bg-card shadow-xl" onClick={e => e.stopPropagation()}>
+            <div className="flex items-center gap-2 border-b p-4">
+              <Search className="h-5 w-5 text-blue-600" />
+              <span className="text-sm font-semibold">Buscar asiento</span>
+              {!buscando && <span className="rounded-full bg-muted px-2 py-0.5 text-[11px] text-muted-foreground">{listado.length}</span>}
+              <button onClick={() => setVerBuscar(false)} className="ml-auto text-muted-foreground hover:text-foreground"><X className="h-5 w-5" /></button>
             </div>
-            {buscando ? <div className="flex items-center gap-2 text-sm"><Loader2 className="h-4 w-4 animate-spin" /> Cargando…</div> : (
-              <table className="w-full text-xs">
-                <thead><tr className="border-b text-left text-muted-foreground"><th className="p-1.5">Voucher</th><th className="p-1.5">Fecha</th><th className="p-1.5">Mes</th><th className="p-1.5">Glosa</th><th className="p-1.5 text-right">Debe</th><th className="p-1.5 text-right">Abono</th><th></th></tr></thead>
-                <tbody>{listado.map((a: any) => (
-                  <tr key={a.Item} className="border-b hover:bg-muted/50">
-                    <td className="p-1.5">{a.numeroVoucher}</td><td className="p-1.5">{(a.Fecha || '').slice?.(0, 10)}</td><td className="p-1.5">{a.mes}/{a.anio}</td>
-                    <td className="p-1.5 max-w-[260px] truncate" title={a.glosa}>{a.glosa}{a.es_nc_web ? ' (NC web)' : ''}</td>
-                    <td className="p-1.5 text-right">{soles(a.totalDebe)}</td><td className="p-1.5 text-right">{soles(a.totalAbono)}</td>
-                    <td className="p-1.5"><Button size="sm" variant="outline" disabled={!!a.es_nc_web} onClick={() => abrir(a.Item)}>Abrir</Button></td>
-                  </tr>))}
-                  {!listado.length && <tr><td colSpan={7} className="p-3 text-center text-muted-foreground">Sin resultados.</td></tr>}
-                </tbody>
-              </table>
-            )}
+            <div className="border-b p-3">
+              <div className="relative">
+                <Search className="pointer-events-none absolute left-3 top-3 h-4 w-4 text-muted-foreground" />
+                <Input autoFocus className="h-10 pl-9" placeholder="Escribe glosa, voucher, RUC, nombre o documento… (busca en todos los meses)" value={buscarQ} onChange={e => setBuscarQ(e.target.value)} />
+              </div>
+            </div>
+            <div className="flex-1 overflow-auto">
+              {buscando ? (
+                <div className="flex items-center justify-center gap-2 p-10 text-sm text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" /> Buscando…</div>
+              ) : listado.length === 0 ? (
+                <div className="p-10 text-center text-sm text-muted-foreground">{buscarQ ? 'Sin resultados para esa búsqueda.' : 'No hay asientos registrados aún.'}</div>
+              ) : (
+                <table className="w-full text-xs">
+                  <thead className="sticky top-0 bg-card"><tr className="border-b text-left text-muted-foreground">
+                    <th className="p-2">Voucher</th><th className="p-2">Fecha</th><th className="p-2">Glosa</th><th className="p-2 text-right">Debe</th><th className="p-2 text-right">Abono</th><th className="p-2 text-center">Estado</th>
+                  </tr></thead>
+                  <tbody>{listado.map((a: any) => (
+                    <tr key={a.Item} onClick={() => !a.es_nc_web && abrir(a.Item)} className={`border-b ${a.es_nc_web ? 'opacity-60' : 'cursor-pointer hover:bg-blue-50/70 dark:hover:bg-blue-950/30'}`}>
+                      <td className="p-2 font-medium">{a.numeroVoucher}</td>
+                      <td className="p-2 whitespace-nowrap">{(a.Fecha || '').slice?.(0, 10)}</td>
+                      <td className="p-2 max-w-[300px] truncate" title={a.glosa}>{a.glosa || <span className="text-muted-foreground">(sin glosa)</span>}</td>
+                      <td className="p-2 text-right">{soles(a.totalDebe)}</td>
+                      <td className="p-2 text-right">{soles(a.totalAbono)}</td>
+                      <td className="p-2 text-center">
+                        {a.es_nc_web ? <span className="rounded-full bg-purple-100 px-2 py-0.5 text-[10px] text-purple-700 dark:bg-purple-950 dark:text-purple-300">NC web</span>
+                          : a.cuadrado ? <span className="rounded-full bg-green-100 px-2 py-0.5 text-[10px] text-green-700 dark:bg-green-950 dark:text-green-300">cuadra</span>
+                            : <span className="rounded-full bg-red-100 px-2 py-0.5 text-[10px] text-red-700 dark:bg-red-950 dark:text-red-300">descuadra</span>}
+                      </td>
+                    </tr>))}
+                  </tbody>
+                </table>
+              )}
+            </div>
+            <div className="border-t p-2 text-center text-[11px] text-muted-foreground">Clic en un asiento para abrirlo · los “NC web” se gestionan desde Procesar Nota de Crédito</div>
           </div>
         </div>
       )}
