@@ -1,53 +1,64 @@
-import { PDFDocument, StandardFonts, rgb } from 'pdf-lib'
+import { StandardFonts } from 'pdf-lib'
+import { truncarPdf } from '@/components/reporte/pdfCabecera'
+import { crearPdfReporte, hexARgb, aclarar, OpcionesPdfReporte } from '@/components/reporte/pdfOpciones'
 import type { LdaCabecera, LdaLinea } from '@/app/types/libro-diario-aux-types'
+
+export interface DatosPdfDiarioAux {
+  cab: LdaCabecera
+  lineas: LdaLinea[]
+  totales: { totalDebe: number; totalAbono: number }
+}
 
 const money = (n: number) => 'S/ ' + Number(n || 0).toFixed(2)
 
-// Reutiliza el enfoque de impresión de los demás módulos de contabilidad (pdf-lib).
-export async function imprimirDiarioAux(
-  cab: LdaCabecera,
-  lineas: LdaLinea[],
-  totales: { totalDebe: number; totalAbono: number },
-): Promise<void> {
-  const doc = await PDFDocument.create()
-  let page = doc.addPage([595.28, 841.89]) // A4
+// Mismo estándar de reportes de contabilidad (crearPdfReporte + OpcionesPdfReporte).
+export async function generarPdfDiarioAux(d: DatosPdfDiarioAux, op: OpcionesPdfReporte): Promise<Uint8Array> {
+  const principal = hexARgb(op.color)
+  const suave = aclarar(principal, 0.86)
+  const gris = hexARgb('#6b7280')
+  const pdfDoc = await crearPdfReporte(op.tamanoLetra)
+  const font = await pdfDoc.embedFont(StandardFonts.Helvetica)
+  const bold = await pdfDoc.embedFont(StandardFonts.HelveticaBold)
+
+  let page = pdfDoc.addPage([595.28, 841.89])
   const { width, height } = page.getSize()
-  const margin = 36
-  const font = await doc.embedFont(StandardFonts.Helvetica)
-  const bold = await doc.embedFont(StandardFonts.HelveticaBold)
-  let y = height - margin
+  const M = 36
+  const ancho = width - 2 * M
+  let y = height - M
 
-  const text = (s: string, x: number, yy: number, size = 9, b = false) =>
-    page.drawText(String(s ?? ''), { x, y: yy, size, font: b ? bold : font, color: rgb(0.1, 0.16, 0.29) })
+  // Banda de título
+  page.drawRectangle({ x: M, y: y - 6, width: ancho, height: 26, color: principal })
+  page.drawText(truncarPdf(op.titulo || 'Libro Diario Auxiliar', ancho - 12, 13, bold), { x: M + 8, y: y + 2, size: 13, font: bold, color: hexARgb('#ffffff') })
+  y -= 30
 
-  text('LIBRO DIARIO AUXILIAR', margin, y, 14, true); y -= 18
-  text(`Asiento: ${cab.item ?? '-'}   Voucher: ${cab.numeroVoucher ?? '-'}   Fecha: ${cab.fecha ?? ''}`, margin, y); y -= 12
-  text(`Moneda: ${cab.moneda}   Mes/Año: ${cab.mes}/${cab.anio}`, margin, y); y -= 12
-  text(`Glosa: ${cab.glosa ?? ''}`, margin, y); y -= 18
+  const info = `Asiento: ${d.cab.item ?? '-'}    Voucher: ${d.cab.numeroVoucher ?? '-'}    Fecha: ${d.cab.fecha ?? ''}    Moneda: ${d.cab.moneda}    Periodo: ${d.cab.mes ?? ''}/${d.cab.anio ?? ''}`
+  page.drawText(truncarPdf(info, ancho, 9, font), { x: M, y, size: 9, font, color: gris }); y -= 12
+  page.drawText(truncarPdf('Glosa: ' + (d.cab.glosa ?? ''), ancho, 9, font), { x: M, y, size: 9, font }); y -= 8
+  if (op.nota?.trim()) { y -= 10; page.drawText(truncarPdf(op.nota.trim(), ancho, 8.5, font), { x: M, y, size: 8.5, font, color: gris }); y -= 4 }
+  y -= 10
 
-  // Cabecera de tabla
-  const cols = [margin, margin + 55, margin + 150, margin + 320, margin + 420, margin + 500]
+  const cols = [M + 4, M + 70, M + 190, M + 340, M + 430, M + 505]
   const head = ['Doc', 'Nombre', 'Concepto', 'Cuenta', 'Cargo', 'Abono']
-  head.forEach((h, i) => text(h, cols[i], y, 9, true)); y -= 4
-  page.drawLine({ start: { x: margin, y }, end: { x: width - margin, y }, thickness: 0.6, color: rgb(0.7, 0.7, 0.7) }); y -= 12
+  page.drawRectangle({ x: M, y: y - 4, width: ancho, height: 15, color: suave })
+  head.forEach((h, i) => page.drawText(h, { x: cols[i], y, size: 8.5, font: bold, color: principal }))
+  y -= 16
 
-  for (const l of lineas) {
-    if (y < margin + 40) { page = doc.addPage([595.28, 841.89]); y = height - margin }
-    text(`${l.tipoDoc || ''} ${l.serie || ''}-${l.numeroDoc ?? ''}`, cols[0], y, 8)
-    text((l.nombreDesc || l.nombre || '').slice(0, 26), cols[1], y, 8)
-    text((l.concepto || '').slice(0, 24), cols[2], y, 8)
-    text(String(l.codContable || l.ctaContable || ''), cols[3], y, 8)
-    text(money(l.debe), cols[4], y, 8)
-    text(money(l.abono), cols[5], y, 8)
+  for (const l of d.lineas) {
+    if (y < M + 40) { page = pdfDoc.addPage([595.28, 841.89]); y = height - M }
+    page.drawText(truncarPdf(`${l.tipoDoc || ''} ${l.serie || ''}-${l.numeroDoc ?? ''}`, 60, 8, font), { x: cols[0], y, size: 8, font })
+    page.drawText(truncarPdf(String(l.nombreDesc || l.nombre || ''), 115, 8, font), { x: cols[1], y, size: 8, font })
+    page.drawText(truncarPdf(String(l.concepto || ''), 145, 8, font), { x: cols[2], y, size: 8, font })
+    page.drawText(truncarPdf(String(l.codContable || l.ctaContable || ''), 55, 8, font), { x: cols[3], y, size: 8, font })
+    page.drawText(money(l.debe), { x: cols[4], y, size: 8, font })
+    page.drawText(money(l.abono), { x: cols[5], y, size: 8, font })
     y -= 12
   }
-  y -= 4
-  page.drawLine({ start: { x: margin, y }, end: { x: width - margin, y }, thickness: 0.6, color: rgb(0.7, 0.7, 0.7) }); y -= 14
-  text('TOTALES', cols[2], y, 9, true)
-  text(money(totales.totalDebe), cols[4], y, 9, true)
-  text(money(totales.totalAbono), cols[5], y, 9, true)
 
-  const bytes = await doc.save()
-  const blob = new Blob([bytes], { type: 'application/pdf' })
-  window.open(URL.createObjectURL(blob), '_blank')
+  y -= 4
+  page.drawLine({ start: { x: M, y: y + 6 }, end: { x: width - M, y: y + 6 }, thickness: 0.6, color: suave })
+  page.drawText('TOTALES', { x: cols[2], y: y - 6, size: 9, font: bold, color: principal })
+  page.drawText(money(d.totales.totalDebe), { x: cols[4], y: y - 6, size: 9, font: bold, color: principal })
+  page.drawText(money(d.totales.totalAbono), { x: cols[5], y: y - 6, size: 9, font: bold, color: principal })
+
+  return pdfDoc.save()
 }
