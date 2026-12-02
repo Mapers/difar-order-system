@@ -87,9 +87,14 @@ export function PagosDialog({
     const vivas    = filas.filter(f => !f.eliminar)
     const sumaPagos = vivas.reduce((a, f) => a + Number(f.importe || 0), 0)
     const total    = Number(datos?.cabecera?.ImporteTotal ?? 0)
-    const yaPagado = Number(datos?.cabecera?.SumaDeAmortizacion ?? 0)
+    const yaPagado = Number(datos?.cabecera?.SumaDeAmortizacion ?? 0)   // amortizado en kardex (TODAS las vías)
     const saldo    = total - sumaPagos
     const excede   = sumaPagos - total > 0.005
+    // Pagos a cuenta ya registrados por este módulo (los que se listan abajo).
+    const pagosACuentaCargados = (datos?.pagos ?? []).reduce((a, p) => a + Number(p.compImporte || 0), 0)
+    const saldoReal    = total - yaPagado                               // pendiente real (todo lo pagado, venga de donde venga)
+    const porOtrasVias = Math.max(0, yaPagado - pagosACuentaCargados)   // pagado por caja/bancos/diario/canje, no listado aquí
+    const yaPagadoTotal = total > 0.005 && saldoReal <= 0.01
 
     const [confirmGuardar, setConfirmGuardar] = useState(false)
 
@@ -146,15 +151,27 @@ export function PagosDialog({
                     </div>
                 ) : (
                     <>
+                        {yaPagado > 0.005 && (
+                            <div className={`flex items-start gap-2 rounded-md border px-3 py-2 text-sm ${
+                                yaPagadoTotal
+                                    ? 'border-amber-300 bg-amber-50 text-amber-900 dark:border-amber-900 dark:bg-amber-950/50 dark:text-amber-200'
+                                    : 'border-blue-200 bg-blue-50 text-blue-900 dark:border-blue-900 dark:bg-blue-950/50 dark:text-blue-200'}`}>
+                                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+                                <span>
+                                    {yaPagadoTotal
+                                        ? <><b>Este documento ya está pagado</b> (S/ {money(yaPagado)} amortizado). No registres otro pago, salvo que sepas que falta algo.</>
+                                        : <>Ya pagado <b>S/ {money(yaPagado)}</b> · saldo pendiente real <b>S/ {money(saldoReal)}</b>.</>}
+                                    {porOtrasVias > 0.01 && <> Incluye <b>S/ {money(porOtrasVias)}</b> por caja, bancos, diario o canje a letras, que no se listan abajo.</>}
+                                </span>
+                            </div>
+                        )}
+
                         <div className="grid grid-cols-2 gap-3 rounded-md border bg-muted/40 p-3 text-sm sm:grid-cols-4">
                             <Resumen etiqueta="Importe total" valor={money(total)} />
-                            <Resumen etiqueta="Amortizado en kardex" valor={money(yaPagado)} />
-                            <Resumen etiqueta="Suma de pagos" valor={money(sumaPagos)} />
-                            <Resumen
-                                etiqueta="Saldo"
-                                valor={money(saldo)}
-                                tono={excede ? 'text-red-700' : saldo < 0.005 ? 'text-emerald-700' : ''}
-                            />
+                            <Resumen etiqueta="Ya pagado (todas las vías)" valor={money(yaPagado)} />
+                            <Resumen etiqueta="Saldo pendiente real" valor={money(saldoReal)}
+                                     tono={yaPagadoTotal ? 'text-emerald-700 dark:text-emerald-400' : ''} />
+                            <Resumen etiqueta="Pagos a cuenta en edición" valor={money(sumaPagos)} />
                         </div>
 
                         {excede && (
