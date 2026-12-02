@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
-import { Loader2, AlertCircle, Plus, Trash2, Save } from "lucide-react"
+import { Loader2, AlertCircle, Plus, Trash2, Save, Wallet } from "lucide-react"
 import { toast } from "@/app/hooks/useToast"
 import {
     AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
@@ -27,13 +27,15 @@ let secuencia = 0
 const nuevaKey = () => `n${++secuencia}`
 
 export function PagosDialog({
-    abierto, onCerrar, clave, titulo, onGuardado,
+    abierto, onCerrar, clave, titulo, onGuardado, ocultarEliminar = false,
 }: {
     abierto:     boolean
     onCerrar:    () => void
     clave:       number | null
     titulo:      string
     onGuardado?: () => void
+    /** Oculta el botón de eliminar pagos (p. ej. al abrirlo desde Saldo de Proveedores). */
+    ocultarEliminar?: boolean
 }) {
     const [datos, setDatos]       = useState<ComprasPagosDatos | null>(null)
     const [filas, setFilas]       = useState<FilaPago[]>([])
@@ -113,16 +115,26 @@ export function PagosDialog({
     return (
         <>
         <Dialog open={abierto} onOpenChange={(v) => { if (!v) onCerrar() }}>
-            <DialogContent className="max-w-4xl">
-                <DialogHeader>
-                    <DialogTitle>Pagos a cuenta · {titulo}</DialogTitle>
-                    <DialogDescription>
-                        {datos?.cabecera
-                            ? `${datos.cabecera.Proveedor ?? datos.cabecera.Cod_Prov} · ${datos.cabecera.Moneda === 'NSO' ? 'S/' : datos.cabecera.Moneda} ${money(total)}`
-                            : 'Pagos parciales de este documento a crédito.'}
-                    </DialogDescription>
-                </DialogHeader>
+            <DialogContent
+                className="max-w-4xl gap-0 overflow-hidden p-0 duration-300 data-[state=open]:zoom-in-95 data-[state=open]:slide-in-from-bottom-4"
+                closeClassName="text-white/80 hover:text-white">
+                <div className="bg-gradient-to-br from-blue-600 to-violet-600 px-6 py-4 text-white">
+                    <DialogHeader className="space-y-1 text-left">
+                        <DialogTitle className="flex items-center gap-2.5 text-white">
+                            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-white/15 ring-1 ring-white/25">
+                                <Wallet className="h-5 w-5" />
+                            </span>
+                            Cancelar documento · {titulo}
+                        </DialogTitle>
+                        <DialogDescription className="text-blue-50/90">
+                            {datos?.cabecera
+                                ? `${datos.cabecera.Proveedor ?? datos.cabecera.Cod_Prov} · ${datos.cabecera.Moneda === 'NSO' ? 'S/' : datos.cabecera.Moneda} ${money(total)}`
+                                : 'Registra el pago de este documento a crédito.'}
+                        </DialogDescription>
+                    </DialogHeader>
+                </div>
 
+                <div className="grid gap-4 p-6 pt-5">
                 {cargando ? (
                     <div className="flex items-center justify-center gap-2 py-12 text-sm text-muted-foreground">
                         <Loader2 className="h-4 w-4 animate-spin" /> Cargando…
@@ -203,11 +215,13 @@ export function PagosDialog({
                                                        onChange={e => setCampo(f.key, 'importe', Number(e.target.value))} />
                                             </td>
                                             <td className="px-2 py-1.5">
+                                                {(!ocultarEliminar || f.id === null) && (
                                                 <Button variant="ghost" size="icon" className="h-9 w-9"
                                                         title={f.id === null ? 'Quitar' : f.eliminar ? 'No eliminar' : 'Eliminar al guardar'}
                                                         onClick={() => quitar(f)}>
                                                     <Trash2 className={`h-4 w-4 ${f.eliminar ? 'text-muted-foreground' : 'text-red-600'}`} />
                                                 </Button>
+                                                )}
                                             </td>
                                         </tr>
                                     ))}
@@ -230,6 +244,7 @@ export function PagosDialog({
                         </div>
                     </>
                 )}
+                </div>
             </DialogContent>
         </Dialog>
 

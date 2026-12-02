@@ -1,7 +1,8 @@
 'use client'
 
 import React, { useEffect, useMemo, useState } from 'react'
-import { AlertTriangle, Check, ChevronDown, ChevronRight, ChevronsUpDown, Loader2, Search, Truck, X } from 'lucide-react'
+import { AlertTriangle, Check, ChevronDown, ChevronRight, ChevronsUpDown, CreditCard, Loader2, Search, Truck, X } from 'lucide-react'
+import { PagosDialog } from '@/app/dashboard/contabilidad/registro-compras/PagosDialog'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
@@ -107,6 +108,33 @@ export default function SaldoProveedoresPage() {
         return n
     })
 
+    // ── Cancelar (pagar) un documento desde el reporte ──────────────────────
+    // Solo facturas / NC / ND de Registro de Compras con saldo pendiente.
+    const [pago, setPago] = useState<{ clave: number; titulo: string } | null>(null)
+    const [resolviendo, setResolviendo] = useState<string | null>(null)
+    const claveFila = (d: SaldoProvDocumento) => `${d.CodProveedor}-${d.TipoDoc}-${d.Serie}-${d.Numero}`
+    const pagable = (d: SaldoProvDocumento) =>
+        ['01', '07', '08'].includes(String(d.TipoDoc)) && Number(d.Saldo) > 0.005
+
+    const abrirPago = async (d: SaldoProvDocumento) => {
+        const key = claveFila(d)
+        setResolviendo(key)
+        try {
+            const r = await SaldoProveedoresService.claveDocumento({
+                codProv: d.CodProveedor, tipoDoc: d.TipoDoc, serie: d.Serie, numero: d.Numero,
+            })
+            setPago({ clave: r.clave, titulo: `${d.Documento} ${d.Serie}-${d.Numero}` })
+        } catch (e: any) {
+            toast({
+                title: 'No se puede cancelar aquí',
+                description: e?.response?.data?.message || 'Este documento no está en Registro de Compras.',
+                variant: 'destructive',
+            })
+        } finally {
+            setResolviendo(null)
+        }
+    }
+
     const estado = (d: SaldoProvDocumento) => {
         if (Number(d.Saldo) < 0) return <Badge variant="destructive" className="whitespace-nowrap">Negativo</Badge>
         if ((d.DiasVencido ?? 0) > 0) return <Badge className="whitespace-nowrap bg-red-100 text-red-700 hover:bg-red-100 dark:bg-red-950 dark:text-red-300">{d.DiasVencido} d vencido</Badge>
@@ -136,8 +164,13 @@ export default function SaldoProveedoresPage() {
                     {g.documentos.map((d, i) => {
                         const soles = esSolesProv(d)
                         const neg = Number(d.Saldo) < 0
+                        const puede = pagable(d)
                         return (
-                            <tr key={i} className={cn('hover:bg-muted transition-colors', neg && 'bg-red-50 dark:bg-red-950/40')}>
+                            <tr key={i}
+                                onClick={puede ? () => abrirPago(d) : undefined}
+                                title={puede ? 'Clic para cancelar (registrar pago) de este documento' : undefined}
+                                className={cn('group transition-colors', neg && 'bg-red-50 dark:bg-red-950/40',
+                                    puede ? 'cursor-pointer hover:bg-blue-50/70 dark:hover:bg-blue-950/30' : 'hover:bg-muted')}>
                                 <td className={cn('px-3 py-2 whitespace-nowrap', (d.DiasVencido ?? 0) > 0 && 'text-red-600 font-medium')}>{fmtFecha(d.FechaVcto)}</td>
                                 <td className="px-3 py-2 whitespace-nowrap">{fmtFecha(d.FechaEmision)}</td>
                                 <td className="px-3 py-2 font-medium">{d.Documento}</td>
@@ -152,6 +185,14 @@ export default function SaldoProveedoresPage() {
                                     <div className="flex items-center justify-center gap-1">
                                         {estado(d)}
                                         {Number(d.MovDuplicados) > 0 && <Badge variant="outline" className="border-amber-300 bg-amber-50 text-amber-800 dark:bg-amber-950 dark:text-amber-300">{d.MovDuplicados} dup.</Badge>}
+                                        {puede && (
+                                            <span className="inline-flex items-center gap-1 rounded-full border border-blue-200 bg-blue-50 px-2 py-0.5 text-[10px] font-semibold text-blue-700 transition-colors group-hover:bg-blue-100 dark:border-blue-900 dark:bg-blue-950 dark:text-blue-300">
+                                                {resolviendo === claveFila(d)
+                                                    ? <Loader2 className="h-3 w-3 animate-spin" />
+                                                    : <CreditCard className="h-3 w-3" />}
+                                                Cancelar
+                                            </span>
+                                        )}
                                     </div>
                                 </td>
                             </tr>
@@ -172,8 +213,9 @@ export default function SaldoProveedoresPage() {
             <div className="grid grid-cols-1 gap-2 p-2.5 md:hidden">
                 {g.documentos.map((d, i) => {
                     const neg = Number(d.Saldo) < 0
+                    const puede = pagable(d)
                     return (
-                        <div key={i} className={cn('rounded-lg border p-3 flex flex-col gap-2.5', neg ? 'border-red-200 bg-red-50 dark:border-red-900 dark:bg-red-950/40' : 'border-border bg-muted/30')}>
+                        <div key={i} className={cn('rounded-lg border p-3 flex flex-col gap-2.5 transition-colors', neg ? 'border-red-200 bg-red-50 dark:border-red-900 dark:bg-red-950/40' : 'border-border bg-muted/30', puede && 'active:bg-blue-50 dark:active:bg-blue-950/30')}>
                             <div className="flex justify-between items-start gap-2">
                                 <div className="min-w-0">
                                     <span className="text-[10px] uppercase font-bold text-muted-foreground">{d.Documento}</span>
@@ -196,6 +238,15 @@ export default function SaldoProveedoresPage() {
                                     {d.Moneda} {fmtMonto(d.Saldo)}
                                 </span>
                             </div>
+                            {puede && (
+                                <Button size="sm" className="w-full gap-1.5 bg-blue-600 hover:bg-blue-700 text-white"
+                                        disabled={resolviendo === claveFila(d)} onClick={() => abrirPago(d)}>
+                                    {resolviendo === claveFila(d)
+                                        ? <Loader2 className="h-4 w-4 animate-spin" />
+                                        : <CreditCard className="h-4 w-4" />}
+                                    Cancelar documento
+                                </Button>
+                            )}
                         </div>
                     )
                 })}
@@ -388,6 +439,16 @@ export default function SaldoProveedoresPage() {
                     </div>
                 </DialogContent>
             </Dialog>
+
+            {/* Cancelar (pagar) un documento — reusa el modal de Registro de Compras, sin eliminar. */}
+            <PagosDialog
+                abierto={!!pago}
+                clave={pago?.clave ?? null}
+                titulo={pago?.titulo ?? ''}
+                ocultarEliminar
+                onCerrar={() => setPago(null)}
+                onGuardado={buscar}
+            />
         </div>
     )
 }

@@ -29,6 +29,15 @@ export const SaldoProveedoresService = {
         })
         return res.data?.data ?? []
     },
+    /** Resuelve la Clave del Registro de Compras de un documento (factura/NC/ND) para pagarlo. */
+    claveDocumento: async (d: { codProv: string; tipoDoc: string; serie: string; numero: number | string }):
+        Promise<{ clave: number; condicion: string; importeTotal: number }> => {
+        const res = await apiClient.get('/reportes/saldo-proveedores/clave-documento', {
+            params: { codProv: d.codProv, tipoDoc: d.tipoDoc, serie: d.serie, numero: d.numero },
+            headers: cabeceraSesion(),
+        })
+        return res.data?.data
+    },
 }
 
 /** Agrupa por proveedor (orden por nombre) y cada grupo por F. Vcto, como el reporte Access. */
