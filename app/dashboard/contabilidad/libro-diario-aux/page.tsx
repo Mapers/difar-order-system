@@ -70,15 +70,20 @@ export default function LibroDiarioAuxPage() {
   const [cuentas, setCuentas] = useState<any[]>([])
   const [centros, setCentros] = useState<any[]>([])
   const [conceptos, setConceptos] = useState<string[]>([])
+  const [galpones, setGalpones] = useState<any[]>([])
+  const [vendedores, setVendedores] = useState<any[]>([])
+  const [tiposAmort, setTiposAmort] = useState<any[]>([])
 
   useEffect(() => {
     (async () => {
       try {
-        const [ta, td, cc, ctas, con] = await Promise.all([
-          ldaCombo('tipo-asiento'), ldaCombo('tipo-documento'), ldaCombo('centro-costos'), ldaCombo('cuenta-contable'), ldaCombo('concepto'),
+        const [ta, td, cc, ctas, con, gal, ven, tam] = await Promise.all([
+          ldaCombo('tipo-asiento'), ldaCombo('tipo-documento'), ldaCombo('centro-costos'), ldaCombo('cuenta-contable'),
+          ldaCombo('concepto'), ldaCombo('galpon'), ldaCombo('vendedor'), ldaCombo('tipo-amortizacion'),
         ])
         setTiposAsiento(toArr(ta)); setTiposDoc(toArr(td)); setCentros(toArr(cc)); setCuentas(toArr(ctas))
         setConceptos(toArr(con).map((c: any) => c.Concepto).filter(Boolean))
+        setGalpones(toArr(gal)); setVendedores(toArr(ven)); setTiposAmort(toArr(tam))
       } catch { toast({ title: 'Error', description: 'No se pudieron cargar los combos', variant: 'destructive' }) }
     })()
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -217,13 +222,15 @@ export default function LibroDiarioAuxPage() {
         </div>
         <datalist id="dl-concepto">{conceptos.map((c, i) => <option key={i} value={c} />)}</datalist>
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[960px] text-xs">
+          <table className="w-full min-w-[1600px] text-xs">
             <thead><tr className="border-b text-left text-muted-foreground">
               <th className="p-1.5 w-8"></th>
               <th className="p-1.5 font-medium">Tipo Doc</th><th className="p-1.5 font-medium">Serie</th><th className="p-1.5 font-medium">Nro Doc</th>
               <th className="p-1.5 font-medium">Nombre</th><th className="p-1.5 font-medium">Concepto</th>
-              <th className="p-1.5 font-medium">Cuenta</th><th className="p-1.5 font-medium">Cº Costos</th>
               <th className="p-1.5 text-right font-medium">Cargo</th><th className="p-1.5 text-right font-medium">Abono</th>
+              <th className="p-1.5 font-medium">Cuenta</th><th className="p-1.5 font-medium">Cº Costos</th>
+              <th className="p-1.5 font-medium">Galpón</th><th className="p-1.5 text-center font-medium">Prov</th><th className="p-1.5 font-medium">T. Amort.</th>
+              <th className="p-1.5 font-medium">F. Emisión</th><th className="p-1.5 font-medium">F. Vcto</th><th className="p-1.5 font-medium">Vendedor</th>
             </tr></thead>
             <tbody>
               {lineas.map((l, i) => (
@@ -233,17 +240,23 @@ export default function LibroDiarioAuxPage() {
                   <td className="p-1"><Input className={inCls} value={l.serie || ''} onChange={e => setLinea(i, { serie: e.target.value })} /></td>
                   <td className="p-1"><Input className={inCls} value={l.numeroDoc ?? ''} onChange={e => setLinea(i, { numeroDoc: e.target.value ? Number(e.target.value) : null })} /></td>
                   <td className="p-1 min-w-[180px]"><BuscadorNombre value={l.nombre} desc={l.nombreDesc} onPick={(cod, nom) => setLinea(i, { nombre: cod, nombreDesc: nom })} /></td>
-                  <td className="p-1"><Input className={inCls} list="dl-concepto" value={l.concepto || ''} onChange={e => setLinea(i, { concepto: e.target.value })} /></td>
-                  <td className="p-1"><select className={selCls} value={l.ctaContable ?? ''} onChange={e => setLinea(i, { ctaContable: e.target.value ? Number(e.target.value) : null })}><option value=""></option>{cuentas.map((c: any, k: number) => <option key={k} value={c.IdCtaContable}>{c.Cod_Contab} - {c.Descripcion}</option>)}</select></td>
-                  <td className="p-1"><select className={selCls} value={l.centroCostos || ''} onChange={e => setLinea(i, { centroCostos: e.target.value })}><option value=""></option>{centros.map((c: any, k: number) => <option key={k} value={c.CodCentroCostos}>{c.Descripcion}</option>)}</select></td>
+                  <td className="p-1 min-w-[150px]"><Input className={inCls} list="dl-concepto" value={l.concepto || ''} onChange={e => setLinea(i, { concepto: e.target.value })} /></td>
                   <td className="p-1"><Input className={`${inCls} text-right`} value={l.debe ?? 0} onChange={e => setLinea(i, { debe: Number(e.target.value || 0) })} /></td>
                   <td className="p-1"><Input className={`${inCls} text-right`} value={l.abono ?? 0} onChange={e => setLinea(i, { abono: Number(e.target.value || 0) })} /></td>
+                  <td className="p-1 min-w-[160px]"><select className={selCls} value={l.ctaContable ?? ''} onChange={e => setLinea(i, { ctaContable: e.target.value ? Number(e.target.value) : null })}><option value=""></option>{cuentas.map((c: any, k: number) => <option key={k} value={c.IdCtaContable}>{c.Cod_Contab} - {c.Descripcion}</option>)}</select></td>
+                  <td className="p-1 min-w-[130px]"><select className={selCls} value={l.centroCostos || ''} onChange={e => setLinea(i, { centroCostos: e.target.value })}><option value=""></option>{centros.map((c: any, k: number) => <option key={k} value={c.CodCentroCostos}>{c.Descripcion}</option>)}</select></td>
+                  <td className="p-1 min-w-[120px]"><select className={selCls} value={l.idGalpon ?? ''} onChange={e => setLinea(i, { idGalpon: e.target.value ? Number(e.target.value) : null })}><option value=""></option>{galpones.map((g: any, k: number) => <option key={k} value={g.IdGalpon}>{g.Descripcion}</option>)}</select></td>
+                  <td className="p-1 text-center"><input type="checkbox" className="h-4 w-4 accent-blue-600" checked={l.provision === 1} onChange={e => setLinea(i, { provision: e.target.checked ? 1 : 0 })} /></td>
+                  <td className="p-1 min-w-[120px]"><select className={selCls} value={l.tipAmortiza || ''} onChange={e => setLinea(i, { tipAmortiza: e.target.value })}><option value=""></option>{tiposAmort.map((t: any, k: number) => <option key={k} value={t.Cod_Tipo_Amort ?? t.codigo}>{t.Descripcion ?? t.descripcion}</option>)}</select></td>
+                  <td className="p-1"><Input className={`${inCls} min-w-[130px]`} type="date" value={l.fecEmision || ''} onChange={e => setLinea(i, { fecEmision: e.target.value || null })} /></td>
+                  <td className="p-1"><Input className={`${inCls} min-w-[130px]`} type="date" value={l.fecVcto || ''} onChange={e => setLinea(i, { fecVcto: e.target.value || null })} /></td>
+                  <td className="p-1 min-w-[150px]"><select className={selCls} value={l.codvend ?? ''} onChange={e => setLinea(i, { codvend: e.target.value ? Number(e.target.value) : null })}><option value=""></option>{vendedores.map((v: any, k: number) => <option key={k} value={v.idVendedor}>{v.Codigo_Vend}: {v.Apellidos} {v.Nombres}</option>)}</select></td>
                 </tr>
               ))}
             </tbody>
             <tfoot>
-              <tr className="border-t font-semibold"><td className="p-1.5" colSpan={8}>Totales</td><td className="p-1.5 text-right">{soles(totalDebe)}</td><td className="p-1.5 text-right">{soles(totalAbono)}</td></tr>
-              <tr className={diferencia === 0 ? 'text-green-600' : 'text-red-600'}><td className="p-1.5" colSpan={8}>Diferencia</td><td className="p-1.5 text-right" colSpan={2}>{soles(diferencia)}</td></tr>
+              <tr className="border-t font-semibold"><td className="p-1.5" colSpan={6}>Totales</td><td className="p-1.5 text-right">{soles(totalDebe)}</td><td className="p-1.5 text-right">{soles(totalAbono)}</td><td colSpan={8}></td></tr>
+              <tr className={diferencia === 0 ? 'text-green-600' : 'text-red-600'}><td className="p-1.5" colSpan={6}>Diferencia</td><td className="p-1.5 text-right" colSpan={2}>{soles(diferencia)}</td><td colSpan={8}></td></tr>
             </tfoot>
           </table>
         </div>
