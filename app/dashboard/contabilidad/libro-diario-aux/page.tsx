@@ -283,7 +283,7 @@ export default function LibroDiarioAuxPage() {
               {lineas.map((l, i) => (
                 <tr key={i} className="border-b hover:bg-muted/40">
                   <td className="p-1 text-center"><input type="checkbox" className="h-4 w-4 accent-red-600" checked={!!(l as any)._sel} onChange={e => setLinea(i, { _sel: e.target.checked } as any)} /></td>
-                  <td className="p-1"><select className={selCls} value={l.tipoDoc || ''} onChange={e => setLinea(i, { tipoDoc: e.target.value })}><option value=""></option>{tiposDoc.map((t: any, k: number) => <option key={k} value={t.Cod_Tipo ?? t.codigo}>{t.Cod_Tipo ?? t.codigo}</option>)}</select></td>
+                  <td className="p-1 min-w-[160px]"><select className={selCls} value={l.tipoDoc || ''} onChange={e => setLinea(i, { tipoDoc: e.target.value })}><option value=""></option>{tiposDoc.map((t: any, k: number) => <option key={k} value={t.Cod_Tipo ?? t.codigo}>{t.Cod_Tipo ?? t.codigo} - {t.Descripcion ?? t.descripcion ?? ''}</option>)}</select></td>
                   <td className="p-1"><Input className={inCls} value={l.serie || ''} onChange={e => setLinea(i, { serie: e.target.value })} /></td>
                   <td className="p-1"><Input className={inCls} value={l.numeroDoc ?? ''} onChange={e => setLinea(i, { numeroDoc: e.target.value ? Number(e.target.value) : null })} /></td>
                   <td className="p-1 min-w-[180px]"><BuscadorNombre value={l.nombre} desc={l.nombreDesc} onPick={(cod, nom) => setLinea(i, { nombre: cod, nombreDesc: nom })} /></td>
