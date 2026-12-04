@@ -22,6 +22,7 @@ function lineaVacia(): LdaLinea { return { tipoDoc: '', serie: '', numeroDoc: nu
 
 const selCls = 'h-9 w-full rounded-md border border-input bg-background px-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/40'
 const inCls = 'h-9'
+const lblCls = 'block text-[10px] font-medium uppercase tracking-wide text-muted-foreground'
 
 // Autocomplete de razón social (clientes + proveedores), como el "Nombre" de Access.
 function BuscadorNombre({ value, desc, onPick }: { value: string | null; desc?: string; onPick: (codigo: string, nombre: string) => void }) {
@@ -287,44 +288,41 @@ export default function LibroDiarioAuxPage() {
           </div>
         </div>
         <datalist id="dl-concepto">{conceptos.map((c, i) => <option key={i} value={c} />)}</datalist>
-        <div className="overflow-x-auto" onKeyDown={avanzarCampo}>
-          <table className="w-full min-w-[1600px] text-xs">
-            <thead><tr className="border-b text-left text-muted-foreground">
-              <th className="p-1.5 w-8"></th>
-              <th className="p-1.5 font-medium">Tipo Doc</th><th className="p-1.5 font-medium">Serie</th><th className="p-1.5 font-medium">Nro Doc</th>
-              <th className="p-1.5 font-medium">Nombre</th><th className="p-1.5 font-medium">Concepto</th>
-              <th className="p-1.5 text-right font-medium">Cargo</th><th className="p-1.5 text-right font-medium">Abono</th>
-              <th className="p-1.5 font-medium">Cuenta</th><th className="p-1.5 font-medium">Cº Costos</th>
-              <th className="p-1.5 font-medium">Galpón</th><th className="p-1.5 text-center font-medium">Prov</th><th className="p-1.5 font-medium">T. Amort.</th>
-              <th className="p-1.5 font-medium">F. Emisión</th><th className="p-1.5 font-medium">F. Vcto</th><th className="p-1.5 font-medium">Vendedor</th>
-            </tr></thead>
-            <tbody>
-              {lineas.map((l, i) => (
-                <tr key={i} className="border-b hover:bg-muted/40">
-                  <td className="p-1 text-center"><input type="checkbox" className="h-4 w-4 accent-red-600" checked={!!(l as any)._sel} onChange={e => setLinea(i, { _sel: e.target.checked } as any)} /></td>
-                  <td className="p-1 min-w-[160px]"><select className={selCls} value={l.tipoDoc || ''} onChange={e => setLinea(i, { tipoDoc: e.target.value })}><option value=""></option>{tiposDoc.map((t: any, k: number) => <option key={k} value={t.Cod_Tipo ?? t.codigo}>{t.Cod_Tipo ?? t.codigo} - {t.Descripcion ?? t.descripcion ?? ''}</option>)}</select></td>
-                  <td className="p-1"><Input className={inCls} value={l.serie || ''} onChange={e => setLinea(i, { serie: e.target.value })} /></td>
-                  <td className="p-1"><Input className={inCls} value={l.numeroDoc ?? ''} onChange={e => setLinea(i, { numeroDoc: e.target.value ? Number(e.target.value) : null })} /></td>
-                  <td className="p-1 min-w-[180px]"><BuscadorNombre value={l.nombre} desc={l.nombreDesc} onPick={(cod, nom) => setLinea(i, { nombre: cod, nombreDesc: nom })} /></td>
-                  <td className="p-1 min-w-[150px]"><Input className={inCls} list="dl-concepto" value={l.concepto || ''} onChange={e => setLinea(i, { concepto: e.target.value })} /></td>
-                  <td className="p-1"><Input className={`${inCls} text-right`} value={l.debe ?? 0} onChange={e => setLinea(i, { debe: Number(e.target.value || 0) })} /></td>
-                  <td className="p-1"><Input className={`${inCls} text-right`} value={l.abono ?? 0} onChange={e => setLinea(i, { abono: Number(e.target.value || 0) })} /></td>
-                  <td className="p-1 min-w-[160px]"><select className={selCls} value={l.ctaContable ?? ''} onChange={e => setLinea(i, { ctaContable: e.target.value ? Number(e.target.value) : null })}><option value=""></option>{cuentas.map((c: any, k: number) => <option key={k} value={c.IdCtaContable}>{c.Cod_Contab} - {c.Descripcion ?? c.Descricpion ?? ''}</option>)}</select></td>
-                  <td className="p-1 min-w-[130px]"><select className={selCls} value={l.centroCostos || ''} onChange={e => setLinea(i, { centroCostos: e.target.value })}><option value=""></option>{centros.map((c: any, k: number) => <option key={k} value={c.CodCentroCostos}>{c.CodCentroCostos} - {c.Descripcion}</option>)}</select></td>
-                  <td className="p-1 min-w-[120px]"><select className={selCls} value={l.idGalpon ?? ''} onChange={e => setLinea(i, { idGalpon: e.target.value ? Number(e.target.value) : null })}><option value=""></option>{galpones.map((g: any, k: number) => <option key={k} value={g.IdGalpon}>{g.Descripcion}</option>)}</select></td>
-                  <td className="p-1 text-center"><input type="checkbox" className="h-4 w-4 accent-blue-600" checked={l.provision === 1} onChange={e => setLinea(i, { provision: e.target.checked ? 1 : 0 })} /></td>
-                  <td className="p-1 min-w-[120px]"><select className={selCls} value={l.tipAmortiza || ''} onChange={e => setLinea(i, { tipAmortiza: e.target.value })}><option value=""></option>{tiposAmort.map((t: any, k: number) => <option key={k} value={t.Cod_Tipo_Amort ?? t.codigo}>{t.Descripcion ?? t.descripcion}</option>)}</select></td>
-                  <td className="p-1"><Input className={`${inCls} min-w-[130px]`} type="date" value={l.fecEmision || ''} onChange={e => setLinea(i, { fecEmision: e.target.value || null })} /></td>
-                  <td className="p-1"><Input className={`${inCls} min-w-[130px]`} type="date" value={l.fecVcto || ''} onChange={e => setLinea(i, { fecVcto: e.target.value || null })} /></td>
-                  <td className="p-1 min-w-[150px]"><select className={selCls} value={l.codvend ?? ''} onChange={e => setLinea(i, { codvend: e.target.value ? Number(e.target.value) : null })}><option value=""></option>{vendedores.map((v: any, k: number) => <option key={k} value={v.idVendedor}>{v.Codigo_Vend}: {v.Apellidos} {v.Nombres}</option>)}</select></td>
-                </tr>
-              ))}
-            </tbody>
-            <tfoot>
-              <tr className="border-t font-semibold"><td className="p-1.5" colSpan={6}>Totales</td><td className="p-1.5 text-right">{soles(totalDebe)}</td><td className="p-1.5 text-right">{soles(totalAbono)}</td><td colSpan={8}></td></tr>
-              <tr className={diferencia === 0 ? 'text-green-600' : 'text-red-600'}><td className="p-1.5" colSpan={6}>Diferencia</td><td className="p-1.5 text-right" colSpan={2}>{soles(diferencia)}</td><td colSpan={8}></td></tr>
-            </tfoot>
-          </table>
+        <div className="space-y-3" onKeyDown={avanzarCampo}>
+          {lineas.map((l, i) => (
+            <div key={i} className="rounded-xl border bg-background p-3 shadow-sm transition hover:border-blue-200 dark:hover:border-blue-900">
+              <div className="mb-2 flex items-center gap-2">
+                <input type="checkbox" className="h-4 w-4 accent-red-600" checked={!!(l as any)._sel} onChange={e => setLinea(i, { _sel: e.target.checked } as any)} />
+                <span className="rounded-md bg-muted px-2 py-0.5 text-[11px] font-semibold text-muted-foreground">Línea {i + 1}</span>
+              </div>
+
+              <div className="grid grid-cols-2 gap-x-3 gap-y-2 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-7">
+                <div className="min-w-0 space-y-0.5 col-span-2 sm:col-span-1"><span className={lblCls}>Tipo Doc</span><select className={selCls} value={l.tipoDoc || ''} onChange={e => setLinea(i, { tipoDoc: e.target.value })}><option value=""></option>{tiposDoc.map((t: any, k: number) => <option key={k} value={t.Cod_Tipo ?? t.codigo}>{t.Cod_Tipo ?? t.codigo} - {t.Descripcion ?? t.descripcion ?? ''}</option>)}</select></div>
+                <div className="min-w-0 space-y-0.5"><span className={lblCls}>Serie</span><Input className={inCls} value={l.serie || ''} onChange={e => setLinea(i, { serie: e.target.value })} /></div>
+                <div className="min-w-0 space-y-0.5"><span className={lblCls}>Nro Doc</span><Input className={inCls} value={l.numeroDoc ?? ''} onChange={e => setLinea(i, { numeroDoc: e.target.value ? Number(e.target.value) : null })} /></div>
+                <div className="min-w-0 space-y-0.5"><span className={lblCls}>F. Emisión</span><Input className={inCls} type="date" value={l.fecEmision || ''} onChange={e => setLinea(i, { fecEmision: e.target.value || null })} /></div>
+                <div className="min-w-0 space-y-0.5"><span className={lblCls}>F. Vcto</span><Input className={inCls} type="date" value={l.fecVcto || ''} onChange={e => setLinea(i, { fecVcto: e.target.value || null })} /></div>
+                <div className="min-w-0 space-y-0.5"><span className={lblCls}>Nombre</span><BuscadorNombre value={l.nombre} desc={l.nombreDesc} onPick={(cod, nom) => setLinea(i, { nombre: cod, nombreDesc: nom })} /></div>
+                <div className="min-w-0 space-y-0.5"><span className={lblCls}>Cuenta</span><select className={selCls} value={l.ctaContable ?? ''} onChange={e => setLinea(i, { ctaContable: e.target.value ? Number(e.target.value) : null })}><option value=""></option>{cuentas.map((c: any, k: number) => <option key={k} value={c.IdCtaContable}>{c.Cod_Contab} - {c.Descripcion ?? c.Descricpion ?? ''}</option>)}</select></div>
+              </div>
+
+              <div className="mt-2 grid grid-cols-2 gap-x-3 gap-y-2 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-8">
+                <div className="min-w-0 space-y-0.5 col-span-2 sm:col-span-1"><span className={lblCls}>Concepto</span><Input className={inCls} list="dl-concepto" value={l.concepto || ''} onChange={e => setLinea(i, { concepto: e.target.value })} /></div>
+                <div className="min-w-0 space-y-0.5"><span className={lblCls}>Cargo</span><Input className={`${inCls} text-right`} value={l.debe ?? 0} onChange={e => setLinea(i, { debe: Number(e.target.value || 0) })} /></div>
+                <div className="min-w-0 space-y-0.5"><span className={lblCls}>Abono</span><Input className={`${inCls} text-right`} value={l.abono ?? 0} onChange={e => setLinea(i, { abono: Number(e.target.value || 0) })} /></div>
+                <div className="min-w-0 space-y-0.5"><span className={lblCls}>Cº Costos</span><select className={selCls} value={l.centroCostos || ''} onChange={e => setLinea(i, { centroCostos: e.target.value })}><option value=""></option>{centros.map((c: any, k: number) => <option key={k} value={c.CodCentroCostos}>{c.CodCentroCostos} - {c.Descripcion}</option>)}</select></div>
+                <div className="min-w-0 space-y-0.5"><span className={lblCls}>Galpón</span><select className={selCls} value={l.idGalpon ?? ''} onChange={e => setLinea(i, { idGalpon: e.target.value ? Number(e.target.value) : null })}><option value=""></option>{galpones.map((g: any, k: number) => <option key={k} value={g.IdGalpon}>{g.Descripcion}</option>)}</select></div>
+                <div className="min-w-0 space-y-0.5"><span className={lblCls}>T. Amort.</span><select className={selCls} value={l.tipAmortiza || ''} onChange={e => setLinea(i, { tipAmortiza: e.target.value })}><option value=""></option>{tiposAmort.map((t: any, k: number) => <option key={k} value={t.Cod_Tipo_Amort ?? t.codigo}>{t.Descripcion ?? t.descripcion}</option>)}</select></div>
+                <div className="min-w-0 space-y-0.5"><span className={lblCls}>Prov</span><div className="flex h-9 items-center"><input type="checkbox" className="h-4 w-4 accent-blue-600" checked={l.provision === 1} onChange={e => setLinea(i, { provision: e.target.checked ? 1 : 0 })} /></div></div>
+                <div className="min-w-0 space-y-0.5"><span className={lblCls}>Vendedor</span><select className={selCls} value={l.codvend ?? ''} onChange={e => setLinea(i, { codvend: e.target.value ? Number(e.target.value) : null })}><option value=""></option>{vendedores.map((v: any, k: number) => <option key={k} value={v.idVendedor}>{v.Codigo_Vend}: {v.Apellidos} {v.Nombres}</option>)}</select></div>
+              </div>
+            </div>
+          ))}
+
+          <div className="mt-1 flex flex-wrap items-center justify-end gap-x-6 gap-y-1 border-t pt-3 text-xs font-semibold">
+            <span className="text-muted-foreground">Totales: <span className="tabular-nums text-foreground">Cargo {soles(totalDebe)}</span> · <span className="tabular-nums text-foreground">Abono {soles(totalAbono)}</span></span>
+            <span className={diferencia === 0 ? 'text-green-600' : 'text-red-600'}>Diferencia: <span className="tabular-nums">{soles(diferencia)}</span></span>
+          </div>
         </div>
         <p className="mt-2 text-[11px] text-muted-foreground">Marca el check de una o más líneas y pulsa <b>Elimina Detalle</b> para quitarlas (si el asiento está guardado, se borran en base y se repropaga).</p>
       </div>
