@@ -88,7 +88,9 @@ export default function LibroDiarioAuxPage() {
           ldaCombo('tipo-asiento'), ldaCombo('tipo-documento'), ldaCombo('centro-costos'), ldaCombo('cuenta-contable'),
           ldaCombo('concepto'), ldaCombo('galpon'), ldaCombo('vendedor'), ldaCombo('tipo-amortizacion'),
         ])
-        setTiposAsiento(toArr(ta)); setTiposDoc(toArr(td)); setCentros(toArr(cc)); setCuentas(toArr(ctas))
+        const codTipo = (t: any) => String(t?.Cod_Tipo ?? t?.codigo ?? '')
+        setTiposAsiento(toArr(ta)); setCentros(toArr(cc)); setCuentas(toArr(ctas))
+        setTiposDoc(toArr(td).sort((a: any, b: any) => codTipo(a).localeCompare(codTipo(b), undefined, { numeric: true })))
         setConceptos(toArr(con).map((c: any) => c.Concepto).filter(Boolean))
         setGalpones(toArr(gal)); setVendedores(toArr(ven)); setTiposAmort(toArr(tam))
       } catch { toast({ title: 'Error', description: 'No se pudieron cargar los combos', variant: 'destructive' }) }
