@@ -103,6 +103,25 @@ export default function LibroDiarioAuxPage() {
   const diferencia = +(totalDebe - totalAbono).toFixed(2)
 
   const setLinea = (i: number, patch: Partial<LdaLinea>) => setLineas(prev => prev.map((l, idx) => idx === i ? { ...l, ...patch } : l))
+
+  // Enter pasa al siguiente campo de la grilla (estilo Access); al llegar al final de la fila salta a la
+  // primera celda de la fila siguiente. No toca los checkboxes ni Shift+Enter.
+  const avanzarCampo = (e: any) => {
+    if (e.key !== 'Enter' || e.shiftKey || e.ctrlKey || e.altKey) return
+    const t = e.target as HTMLElement
+    if (t.tagName !== 'INPUT' && t.tagName !== 'SELECT') return
+    if (t instanceof HTMLInputElement && t.type === 'checkbox') return
+    e.preventDefault()
+    const campos = Array.from(
+      (e.currentTarget as HTMLElement).querySelectorAll<HTMLElement>('input:not([type="checkbox"]), select')
+    ).filter((x: any) => !x.disabled && x.offsetParent !== null)
+    const i = campos.indexOf(t)
+    if (i >= 0 && i + 1 < campos.length) {
+      const next = campos[i + 1] as HTMLElement
+      next.focus()
+      if (next instanceof HTMLInputElement && (next.type === 'text' || next.type === 'number')) next.select()
+    }
+  }
   const addLinea = () => setLineas(prev => [...prev, lineaVacia()])
 
   const nuevo = () => {
@@ -268,7 +287,7 @@ export default function LibroDiarioAuxPage() {
           </div>
         </div>
         <datalist id="dl-concepto">{conceptos.map((c, i) => <option key={i} value={c} />)}</datalist>
-        <div className="overflow-x-auto">
+        <div className="overflow-x-auto" onKeyDown={avanzarCampo}>
           <table className="w-full min-w-[1600px] text-xs">
             <thead><tr className="border-b text-left text-muted-foreground">
               <th className="p-1.5 w-8"></th>
