@@ -32,7 +32,7 @@ import {
     TipoComprobante, VendedorInfo,
     ZonaOption
 } from "@/app/types/planilla-types";
-import {fmtFecha, fmtMoney, fmtRel} from "@/lib/planilla.helper";
+import {errorMontosPlanilla, fmtFecha, fmtMoney, fmtRel} from "@/lib/planilla.helper";
 import ZonaCombobox from "@/components/contabilidad/planilla-cobranza/ZonaComboBox";
 import MiniTabla from "@/components/contabilidad/planilla-cobranza/Minitabla";
 import {useAuth} from "@/context/authContext";
@@ -857,6 +857,19 @@ export default function SeccionVendedor({
                 files: [x.file],
             })),
         ]
+        // Con lo que ya tiene la planilla: la factura no puede quedar cobrada de más, ni un depósito usado por
+        // encima de lo que dice su voucher (antes era solo el aviso "no cuadra"; planilla 005611).
+        const impVoucher = num(importeVoucher)
+        const errMontos = errorMontosPlanilla(detalle, todos.map(x => x.registro), [
+            ...(compartido
+                ? [{ cod_banco: compartido.cod_banco, numero_operacion: compartido.numero_operacion, importe: compartido.importe }]
+                : voucher && impVoucher > 0 ? [{ cod_banco: registro.cod_banco, numero_operacion: registro.numero_operacion ?? '', importe: impVoucher }] : []),
+            ...depositosExtra.map(x => ({ cod_banco: x.datos.cod_banco, numero_operacion: x.datos.numero_operacion ?? '', importe: x.datos.importe! })),
+        ])
+        if (errMontos) {
+            toast({ title: 'Los importes no cuadran', description: errMontos, variant: 'destructive' })
+            return
+        }
         // Varios depósitos: se avisa que se generan varios registros de la misma factura.
         if (todos.length > 1) { setConfirmVarios(todos); return }
         await ejecutarAgregar(todos)
@@ -1052,6 +1065,12 @@ export default function SeccionVendedor({
                 toast({ title: `Fila ${i + 1}: datos incompletos`, description: `${doc} · Completa ${falta.join(', ')}.`, variant: 'warning' })
                 return
             }
+        }
+        // La misma factura en varias filas tampoco puede pasar su saldo (el servidor también lo rechaza).
+        const errMontos = errorMontosPlanilla([], editRegs)
+        if (errMontos) {
+            toast({ title: 'Los importes no cuadran', description: errMontos, variant: 'destructive' })
+            return
         }
         setReen(true)
         const res = await onReenviar(editId, vendedorInfo, editRegs.map(r => ({
