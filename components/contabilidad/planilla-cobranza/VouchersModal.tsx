@@ -31,6 +31,23 @@ interface Props {
 
 type Filtro = 'todos' | 'imagenes' | 'pdf'
 
+/** Un voucher (archivo) con todos los registros que lo usan. */
+export type VoucherUnico = Voucher & { detalles: number[] }
+
+/**
+ * Cada foto una sola vez: un voucher que paga varias facturas queda enlazado a cada registro con la misma
+ * ruta (el servidor no guarda copias desde el 04/12/2026). Se agrupa por archivo y se juntan sus registros.
+ */
+export function vouchersUnicos(vouchers: Voucher[]): VoucherUnico[] {
+    const porRuta = new Map<string, VoucherUnico>()
+    for (const v of vouchers ?? []) {
+        const ya = porRuta.get(v.ruta_archivo)
+        if (ya) { if (!ya.detalles.includes(v.id_detalle)) ya.detalles.push(v.id_detalle) }
+        else porRuta.set(v.ruta_archivo, { ...v, detalles: [v.id_detalle] })
+    }
+    return [...porRuta.values()]
+}
+
 function isPdf(ruta: string) {
     return ruta.toLowerCase().endsWith('.pdf')
 }
@@ -48,7 +65,7 @@ export function VouchersModal({ open, onOpenChange, numeroPlanilla, vouchers, ba
     const [filtro, setFiltro] = useState<Filtro>('todos')
     const [visor, setVisor] = useState<number | null>(null)
 
-    const archivos = useMemo(() => vouchers.map(v => {
+    const archivos = useMemo(() => vouchersUnicos(vouchers).map(v => {
         const nombre = v.ruta_archivo.split('/').pop() ?? 'voucher'
         const fecha = fmtFecha(v.fecha_subida)
         const hora = fmtHora(v.fecha_subida)
@@ -57,7 +74,7 @@ export function VouchersModal({ open, onOpenChange, numeroPlanilla, vouchers, ba
             url: `${baseUrl}${v.ruta_archivo}`,
             nombre,
             esPdf: isPdf(v.ruta_archivo),
-            titulo: `Det. #${v.id_detalle}`,
+            titulo: `Det. ${v.detalles.map(d => `#${d}`).join(' · ')}`,
             detalle: hora ? `${fecha} ${hora}` : fecha,
         }
     }), [vouchers, baseUrl])

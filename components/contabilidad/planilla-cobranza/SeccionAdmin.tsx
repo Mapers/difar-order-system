@@ -24,7 +24,7 @@ import {
 } from "@/app/types/planilla-types";
 import {fmtFecha, fmtMoney, fmtRel, getInitials} from "@/lib/planilla.helper";
 import {EmpresaOption, TipoAmortizacion} from "@/app/types/amortizacion-types";
-import { VouchersModal, Voucher } from './VouchersModal'
+import { VouchersModal, Voucher, vouchersUnicos } from './VouchersModal'
 import {publicApi} from "@/app/api/client";
 
 interface Props {
@@ -219,7 +219,7 @@ export default function SeccionAdmin({
                 const isOpen    = openRows.has(planilla.id_planilla)
                 const isLoading = loadingDet === planilla.id_planilla
                 const dets      = detalleCache[planilla.id_planilla] ?? []
-                const planillaVouchers: Voucher[] = (planilla as any).vouchers ?? []
+                const planillaVouchers: Voucher[] = vouchersUnicos((planilla as any).vouchers ?? [])
 
                 return (
                     <Card key={planilla.id_planilla} className={`shadow-sm overflow-hidden border-l-4 ${colorBorde(planilla.estado)}`}>

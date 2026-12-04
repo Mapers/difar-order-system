@@ -175,10 +175,13 @@ export function usePlanillaCobranza() {
                 }
                 nuevo = det[det.length - 1] ?? { ...registro }
             }
+            // El servidor no guarda otra copia de una foto que ya estaba en la planilla (04/12/2026).
+            const repetidos = Number(res.data?.data?.vouchers_repetidos ?? 0)
             if (!opciones.silencioso) toast({
                 title: 'Registro agregado',
                 description: `${registro.nombre_cliente} — S/ ${Number(registro.importe).toFixed(2)}` +
-                    (vouchers.length > 0 ? ` · ${vouchers.length} voucher${vouchers.length > 1 ? 's' : ''}` : '')
+                    (vouchers.length > 0 ? ` · ${vouchers.length} voucher${vouchers.length > 1 ? 's' : ''}` : '') +
+                    (repetidos > 0 ? '. Este voucher ya estaba en la planilla: se usó el mismo, sin subir otra copia.' : '')
             })
             return nuevo
         } catch (error: any) {

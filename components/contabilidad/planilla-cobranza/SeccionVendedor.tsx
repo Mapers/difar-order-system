@@ -43,7 +43,7 @@ import {
     SeleccionarDocumentoModal
 } from "@/components/contabilidad/planilla-cobranza/SeleccionarDocumentoModal";
 import {publicApi} from "@/app/api/client";
-import {Voucher, VouchersModal} from "@/components/contabilidad/planilla-cobranza/VouchersModal";
+import {Voucher, VouchersModal, vouchersUnicos} from "@/components/contabilidad/planilla-cobranza/VouchersModal";
 import { UnificarImagenesModal } from "@/components/cobranza/UnificarImagenesModal";
 import { SeleccionarReciboModal, ReciboDocumento } from "@/components/contabilidad/planilla-cobranza/SeleccionarReciboModal";
 import { ReciboCabecera } from "@/app/types/recibo-cliente-types";
@@ -2118,7 +2118,7 @@ export default function SeccionVendedor({
                     ) : [...misPlanillas].reverse().map(planilla => {
                         const isOpen    = openRows.has(planilla.id_planilla)
                         const isLoading = loadingDet === planilla.id_planilla
-                        const planillaVouchers: Voucher[] = (planilla as any).vouchers ?? []
+                        const planillaVouchers: Voucher[] = vouchersUnicos((planilla as any).vouchers ?? [])
 
                         const borderColor = planilla.estado === 'validado'  ? 'border-l-emerald-500'
                             : planilla.estado === 'rechazado' ? 'border-l-red-500'
