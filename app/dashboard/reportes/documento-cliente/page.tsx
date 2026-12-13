@@ -20,6 +20,12 @@ import { useAuth } from "@/context/authContext";
 
 import ExportDocumentClientPdfButton from "@/components/reporte/exportDocumentClientPdfButton";
 
+/** Tipo de comprobante según la letra de la serie: F001 -> 01 (factura), B001 -> 03 (boleta). */
+const tipoPorSerie = (codigo: string | null): string => {
+  const letra = (codigo ?? '').charAt(0)
+  return letra === 'F' ? '01' : letra === 'B' ? '03' : ''
+}
+
 export default function DocumentClientPage() {
   const [typesDocuments, setTypesDocuments] = useState<TypeDocument[]>([])
   const [dataZoneClient, setDataZoneClient] = useState<Zone[]>([])
@@ -55,7 +61,15 @@ export default function DocumentClientPage() {
       setIsEmpty(false)
       const normalizedDocumenCode = normalizeDocumentCode(documentCode)
 
-      const documento = `${selectedDocumentCode}-${normalizedDocumenCode}`
+      // Sin tipo elegido, se deduce de la serie (F = factura, B = boleta), como en SUNAT.
+      const tipoDocumento = selectedDocumentCode || tipoPorSerie(normalizedDocumenCode)
+      if (!tipoDocumento) {
+        toast({ title: "Consultar Cliente", description: 'Elige el tipo de documento (Factura, Boleta, Nota de crédito…) antes de buscar.', variant: "destructive" })
+        return
+      }
+      if (!selectedDocumentCode && typesDocuments.some(t => t.Cod_Tipo === tipoDocumento)) setSelectedDocumentCode(tipoDocumento)
+
+      const documento = `${tipoDocumento}-${normalizedDocumenCode}`
       documentoSchema.parse({ documento })
       const docClient: Document = { documento }
 
