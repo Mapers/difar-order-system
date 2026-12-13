@@ -1,7 +1,7 @@
 'use client'
 
 import {CatalogosBanco, PlanillaDetalle, TipoComprobante} from "@/app/types/planilla-types";
-import {fmtFecha, fmtMoney, siglaBanco, totalDocumentos} from "@/lib/planilla.helper";
+import {claveDocumento, fmtFecha, fmtMoney, siglaBanco, totalDocumentos} from "@/lib/planilla.helper";
 
 interface Props {
     registros:         PlanillaDetalle[]
@@ -13,6 +13,23 @@ interface Props {
     /** Fila TOTAL al pie. Se apaga donde los totales ya se muestran en recuadros aparte. */
     mostrarTotales?:   boolean
 }
+
+/**
+ * Registros agrupados por factura (en el orden en que aparece cada una): una factura pagada con varios depósitos
+ * tiene un registro por depósito, pero se muestra una sola vez con sus pagos debajo. Sin documento, cada registro va solo.
+ */
+function agruparPorFactura(registros: PlanillaDetalle[]): PlanillaDetalle[][] {
+    const grupos = new Map<string, PlanillaDetalle[]>()
+    registros.forEach(r => {
+        const k = claveDocumento(r) ?? `registro-${r.id_detalle}`
+        const g = grupos.get(k)
+        if (g) g.push(r)
+        else grupos.set(k, [r])
+    })
+    return [...grupos.values()]
+}
+
+const cobradoDe = (filas: PlanillaDetalle[]) => filas.reduce((s, r) => s + Number(r.importe_cobrado || 0), 0)
 
 function CellInput({
                        value, onChange, type = 'text', className = '',
@@ -55,6 +72,11 @@ export default function MiniTabla({
 
     return (
         <>
+            {!editando && (
+                <TablaLectura registros={registros} bancos={bancos} onEliminar={onEliminar}
+                              mostrarTotales={mostrarTotales} tDocs={tDocs} tCbza={tCbza} />
+            )}
+            {editando && (
             <div className="hidden lg:block overflow-x-auto rounded-lg border border-border">
                 <table className="w-full text-[11.5px] min-w-[860px]">
                     <thead>
@@ -100,6 +122,7 @@ export default function MiniTabla({
                     </tr>
                     </thead>
 
+                    {editando && (
                     <tbody className="divide-y divide-border">
                     {registros.map((r, i) => (
                         <tr
@@ -216,12 +239,21 @@ export default function MiniTabla({
                         </tr>
                     ))}
                     </tbody>
+                    )}
 
                     {mostrarTotales && (
                     <tfoot>
                     <tr className="bg-muted border-t border-border">
                         <td colSpan={6} className="px-2 py-1.5 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
                             Total
+                            {!editando && (() => {
+                                const docs = agruparPorFactura(registros).length
+                                return docs !== registros.length && (
+                                    <span className="ml-2 font-medium normal-case tracking-normal">
+                                        · {docs} documentos · {registros.length} pagos
+                                    </span>
+                                )
+                            })()}
                         </td>
                         <td className="px-2 py-1.5 font-mono font-semibold text-blue-800 text-right">
                             {fmtMoney(tDocs)}
@@ -236,9 +268,52 @@ export default function MiniTabla({
                     )}
                 </table>
             </div>
+            )}
 
             <div className="lg:hidden space-y-3">
-                {registros.map((r, i) => (
+                {!editando && agruparPorFactura(registros).map((filas, gi) => {
+                    const doc = filas[0]
+                    return (
+                        <div key={doc.id_detalle} className="rounded-xl overflow-hidden border border-border shadow-sm">
+                            <div className="px-3 py-2.5 flex items-start justify-between gap-2 bg-slate-800">
+                                <div className="min-w-0">
+                                    <span className="text-[9px] uppercase font-bold tracking-wider text-blue-200">
+                                        Documento {gi + 1}
+                                    </span>
+                                    <p className="text-sm font-bold text-white mt-0.5 truncate">{doc.nombre_cliente}</p>
+                                    <p className="text-[10px] text-white/60 font-mono">
+                                        {[doc.codigo_cliente, doc.desc_tipo_documento || doc.tipo_documento, [doc.serie, doc.numero_doc].filter(Boolean).join('-')].filter(Boolean).join(' · ')}
+                                    </p>
+                                </div>
+                                <div className="text-right shrink-0">
+                                    <p className="text-[9px] uppercase text-blue-200">Importe</p>
+                                    <p className="text-base font-bold text-white font-mono">{fmtMoney(Math.max(...filas.map(f => Number(f.importe || 0))))}</p>
+                                </div>
+                            </div>
+                            <div className="divide-y divide-dashed divide-emerald-200 bg-[#FAFFF8] dark:divide-emerald-900 dark:bg-emerald-950/20">
+                                {filas.map(r => (
+                                    <div key={r.id_detalle} className="flex items-center justify-between gap-2 px-3 py-2">
+                                        <div className="min-w-0 text-[11px] text-muted-foreground">
+                                            <p className="truncate">{r.desc_banco || bancos.find(b => b.CodigoEntidadFinanciera === r.cod_banco)?.DescripcionEntidadFinanciera || (r.numero_recibo ? `Recibo ${r.numero_recibo}` : '—')}</p>
+                                            <p className="font-mono text-[10px]">{[fmtFecha(r.fecha_deposito), r.numero_operacion && `Op. ${r.numero_operacion}`].filter(Boolean).join(' · ')}</p>
+                                        </div>
+                                        <div className="flex items-center gap-2 shrink-0">
+                                            <p className="font-mono font-bold text-emerald-600">{Number(r.importe_cobrado) > 0 ? fmtMoney(r.importe_cobrado) : '—'}</p>
+                                            {onEliminar && (
+                                                <button onClick={() => onEliminar(r.id_detalle)} className="text-red-400 hover:text-red-600 p-1">
+                                                    <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round">
+                                                        <path d="M18 6L6 18M6 6l12 12" />
+                                                    </svg>
+                                                </button>
+                                            )}
+                                        </div>
+                                    </div>
+                                ))}
+                            </div>
+                        </div>
+                    )
+                })}
+                {editando && registros.map((r, i) => (
                     <div
                         key={r.id_detalle}
                         className={`rounded-xl overflow-hidden border shadow-sm
@@ -438,6 +513,132 @@ export default function MiniTabla({
                 </div>
             </div>
         </>
+    )
+}
+
+const importeDe = (filas: PlanillaDetalle[]) => Math.max(...filas.map(f => Number(f.importe || 0)))
+const fechaCorta = (d?: string | null) => { const f = fmtFecha(d); return f === '—' ? f : f.slice(0, 5) }
+
+/**
+ * Vista de lectura (escritorio): una factura por bloque; sus pagos van uno debajo del otro.
+ * Entre facturas, línea marcada; entre pagos de una misma factura, línea punteada tenue solo del lado de cobranza.
+ */
+function TablaLectura({ registros, bancos, onEliminar, mostrarTotales, tDocs, tCbza }: {
+    registros: PlanillaDetalle[]; bancos: CatalogosBanco[]; onEliminar?: (id: number) => void
+    mostrarTotales: boolean; tDocs: number; tCbza: number
+}) {
+    const grupos = agruparPorFactura(registros)
+    const cb = 'bg-emerald-50/40 dark:bg-emerald-950/20'
+    const th = 'px-3 py-2.5 text-left text-[10px] font-semibold uppercase tracking-wider text-muted-foreground whitespace-nowrap border-b border-border'
+    return (
+        <div className="hidden lg:block overflow-x-auto rounded-2xl border border-border bg-background shadow-sm">
+            <table className="w-full min-w-[860px] border-separate border-spacing-0 text-[12px]">
+                <thead>
+                <tr>
+                    <th colSpan={7} className="bg-slate-200/80 px-3 py-2.5 text-left text-[11px] font-bold text-slate-800 dark:bg-slate-800 dark:text-slate-100">
+                        <span className="mr-1.5 inline-block h-2 w-2 rounded-full bg-blue-500 align-middle" />Documento
+                    </th>
+                    <th colSpan={5} className="border-l-2 border-l-emerald-400 dark:border-l-emerald-700 bg-slate-200/80 px-3 py-2.5 text-left text-[11px] font-bold text-slate-800 dark:bg-slate-800 dark:text-slate-100">
+                        <span className="mr-1.5 inline-block h-2 w-2 rounded-full bg-emerald-500 align-middle" />Cobranza
+                    </th>
+                    {onEliminar && <th className="bg-slate-200/80 dark:bg-slate-800" />}
+                </tr>
+                <tr>
+                    <th className={th}>#</th>
+                    <th className={th}>Código</th>
+                    <th className={th}>Nombre</th>
+                    <th className={`${th} text-center`}>T/D</th>
+                    <th className={th}>Serie</th>
+                    <th className={th}>N° Doc</th>
+                    <th className={`${th} text-right`}>Importe</th>
+                    <th className={`${th} border-l-2 border-l-emerald-400 dark:border-l-emerald-700`}>Recibo</th>
+                    <th className={`${th} text-right`}>Cobrado</th>
+                    <th className={th}>Banco</th>
+                    <th className={`${th} text-center`}>F. Dep.</th>
+                    <th className={th}>N° Op</th>
+                    {onEliminar && <th className={th} />}
+                </tr>
+                </thead>
+                {grupos.map((filas, gi) => {
+                    const doc = filas[0]
+                    const importe = importeDe(filas)
+                    const avance = importe > 0 ? Math.min(100, cobradoDe(filas) / importe * 100) : 0
+                    const n = filas.length
+                    // Entre facturas: línea continua más marcada.
+                    const corte = gi > 0 ? 'border-t-[1.5px] border-slate-300 dark:border-slate-600' : ''
+                    return (
+                        <tbody key={doc.id_detalle} className="group">
+                        {filas.map((r, j) => {
+                            // Entre pagos de la misma factura: punteada tenue, solo del lado de cobranza.
+                            const fila = j === 0 ? corte : 'border-t border-dashed border-emerald-100 dark:border-emerald-900/60'
+                            const celda = `px-3 py-2.5 whitespace-nowrap ${fila} group-hover:bg-blue-50/40 dark:group-hover:bg-blue-950/10`
+                            const celdaCb = `${celda} ${cb} group-hover:bg-emerald-50 dark:group-hover:bg-emerald-950/30`
+                            return (
+                                <tr key={r.id_detalle}>
+                                    {j === 0 && (
+                                        <>
+                                            <td rowSpan={n} className={`${celda} w-7 align-middle text-[11px] text-slate-400`}>{gi + 1}</td>
+                                            <td rowSpan={n} className={`${celda} font-mono text-[11.5px] text-slate-400`}>{doc.codigo_cliente || '—'}</td>
+                                            <td rowSpan={n} className={`${celda} max-w-[260px] truncate font-semibold`} title={doc.nombre_cliente}>{doc.nombre_cliente}</td>
+                                            <td rowSpan={n} className={`${celda} text-center`}>
+                                                <span className="inline-block rounded-full bg-indigo-50 px-2 py-0.5 text-[10.5px] font-semibold text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300">
+                                                    {doc.desc_tipo_documento || doc.tipo_documento}
+                                                </span>
+                                            </td>
+                                            <td rowSpan={n} className={`${celda} font-mono text-slate-600 dark:text-slate-400`}>{doc.serie || '—'}</td>
+                                            <td rowSpan={n} className={`${celda} font-mono text-slate-600 dark:text-slate-400`}>{doc.numero_doc || '—'}</td>
+                                            <td rowSpan={n} className={`${celda} text-right`}>
+                                                <span className="font-mono font-bold tabular-nums text-blue-700 dark:text-blue-400">{fmtMoney(importe)}</span>
+                                                <div className="ml-auto mt-1.5 h-1 w-24 overflow-hidden rounded-full bg-slate-200 dark:bg-slate-700"
+                                                     title={`Cobrado ${fmtMoney(cobradoDe(filas))} de ${fmtMoney(importe)}`}>
+                                                    <div className="h-full rounded-full bg-emerald-500" style={{ width: `${avance}%` }} />
+                                                </div>
+                                            </td>
+                                        </>
+                                    )}
+                                    <td className={`${celdaCb} border-l-2 border-l-emerald-400 font-mono text-slate-400 dark:border-l-emerald-700`}>{r.numero_recibo || '·'}</td>
+                                    <td className={`${celdaCb} text-right font-mono font-bold tabular-nums text-emerald-700 dark:text-emerald-400`}>
+                                        {Number(r.importe_cobrado) > 0 ? fmtMoney(r.importe_cobrado) : '—'}
+                                    </td>
+                                    <td className={`${celdaCb} text-slate-600 dark:text-slate-400`}>
+                                        <Banco nombre={r.desc_banco || bancos.find(b => b.CodigoEntidadFinanciera === r.cod_banco)?.DescripcionEntidadFinanciera} />
+                                    </td>
+                                    <td className={`${celdaCb} text-center font-mono text-slate-500`} title={fmtFecha(r.fecha_deposito)}>{fechaCorta(r.fecha_deposito)}</td>
+                                    <td className={`${celdaCb} font-mono text-slate-500`} 
+                                        >{r.numero_operacion || '—'}</td>
+                                    {onEliminar && (
+                                        <td className={`${celda} w-8`}>
+                                            <button onClick={() => onEliminar(r.id_detalle)} className="rounded p-0.5 text-red-400 transition-colors hover:text-red-600">
+                                                <svg className="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round">
+                                                    <path d="M18 6L6 18M6 6l12 12" />
+                                                </svg>
+                                            </button>
+                                        </td>
+                                    )}
+                                </tr>
+                            )
+                        })}
+                        </tbody>
+                    )
+                })}
+                {mostrarTotales && (
+                    <tfoot>
+                    <tr>
+                        <td colSpan={6} className="border-t border-border bg-muted/50 px-3 py-3.5">
+                            <div className="flex gap-2 text-[11.5px] font-medium text-muted-foreground">
+                                <span className="rounded-full border border-border bg-background px-2.5 py-0.5">{grupos.length} documentos</span>
+                                <span className="rounded-full border border-border bg-background px-2.5 py-0.5">{registros.length} pagos</span>
+                            </div>
+                        </td>
+                        <td className="border-t border-border bg-muted/50 px-3 py-3.5 text-right font-mono text-[14px] font-bold tabular-nums text-blue-700 whitespace-nowrap dark:text-blue-400">{fmtMoney(tDocs)}</td>
+                        <td className="border-t border-l-2 border-border border-l-emerald-400 bg-muted/50 dark:border-l-emerald-700" />
+                        <td className="border-t border-border bg-muted/50 px-3 py-3.5 text-right font-mono text-[14px] font-bold tabular-nums text-emerald-700 whitespace-nowrap dark:text-emerald-400">{fmtMoney(tCbza)}</td>
+                        <td colSpan={onEliminar ? 4 : 3} className="border-t border-border bg-muted/50" />
+                    </tr>
+                    </tfoot>
+                )}
+            </table>
+        </div>
     )
 }
 
