@@ -32,7 +32,7 @@ import {
     TipoComprobante, VendedorInfo,
     ZonaOption
 } from "@/app/types/planilla-types";
-import {errorMontosPlanilla, fmtFecha, fmtMoney, fmtRel} from "@/lib/planilla.helper";
+import {errorMontosPlanilla, fmtFecha, fmtMoney, fmtRel, totalDocumentos} from "@/lib/planilla.helper";
 import ZonaCombobox from "@/components/contabilidad/planilla-cobranza/ZonaComboBox";
 import MiniTabla from "@/components/contabilidad/planilla-cobranza/Minitabla";
 import {useAuth} from "@/context/authContext";
@@ -64,7 +64,6 @@ interface FormRegistro {
     desc_banco:       string
     fecha_deposito:   string
     numero_operacion: string
-    numero_cheque:    string
 }
 
 const FORM_INICIAL: FormRegistro = {
@@ -72,7 +71,7 @@ const FORM_INICIAL: FormRegistro = {
     serie: '', numero_doc: '', importe: '',
     numero_recibo: '', importe_cobrado: '',
     cod_banco: '', desc_banco: '', fecha_deposito: '',
-    numero_operacion: '', numero_cheque: '',
+    numero_operacion: '',
 }
 
 /** Estilo de los campos que vienen de un documento (recibo, kardex o voucher) y no se editan. */
@@ -840,7 +839,6 @@ export default function SeccionVendedor({
             desc_banco:       descBanco(formReg.cod_banco) || t(formReg.desc_banco),
             fecha_deposito:   t(formReg.fecha_deposito),
             numero_operacion: t(formReg.numero_operacion),
-            numero_cheque:    t(formReg.numero_cheque),
         }
         const todos = [
             { registro, files: voucher ? [voucher.file] : [] },
@@ -852,7 +850,6 @@ export default function SeccionVendedor({
                     desc_banco:       descBanco(x.datos.cod_banco),
                     fecha_deposito:   x.datos.fecha,
                     numero_operacion: x.datos.numero_operacion,
-                    numero_cheque:    undefined,
                 } as NuevoDetalle,
                 files: [x.file],
             })),
@@ -1087,7 +1084,6 @@ export default function SeccionVendedor({
             desc_banco:       descBanco(r.cod_banco ?? undefined) || r.desc_banco || undefined,
             fecha_deposito:   r.fecha_deposito ? String(r.fecha_deposito).slice(0, 10) : undefined,
             numero_operacion: r.numero_operacion || undefined,
-            numero_cheque:    r.numero_cheque    || undefined,
         })))
         setReen(false)
         if (!res) return
@@ -1967,15 +1963,6 @@ export default function SeccionVendedor({
                                                 )}
                                                 <ErrorCampo msg={errores.numero_operacion} />
                                             </div>
-                                            <div className="flex flex-col gap-1.5">
-                                                <label className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">N° Cheque</label>
-                                                <Input
-                                                    placeholder="Opcional"
-                                                    value={formReg.numero_cheque}
-                                                    onChange={e => fc('numero_cheque', e.target.value)}
-                                                    maxLength={50} className="h-10 bg-background font-mono placeholder:font-sans"
-                                                />
-                                            </div>
                                             {voucher && (
                                                 <div className="flex flex-col gap-1.5 sm:col-span-2 lg:col-span-1">
                                                     <label className="flex items-center gap-1 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
@@ -2042,7 +2029,7 @@ export default function SeccionVendedor({
                                     <div>
                                         <p className="text-[10px] uppercase text-muted-foreground font-semibold tracking-wider">Total documentos</p>
                                         <p className="font-mono font-semibold text-blue-800">
-                                            {fmtMoney(detalle.reduce((s, r) => s + Number(r.importe), 0))}
+                                            {fmtMoney(totalDocumentos(detalle))}
                                         </p>
                                     </div>
                                     <div>
@@ -2148,7 +2135,7 @@ export default function SeccionVendedor({
                             : planilla.estado === 'rechazado' ? 'bg-red-50 text-red-600'
                                 : 'bg-amber-50 text-amber-600'
 
-                        const tDocs = (detalleCache[planilla.id_planilla] ?? []).reduce((s, r) => s + Number(r.importe), 0)
+                        const tDocs = totalDocumentos(detalleCache[planilla.id_planilla] ?? [])
                         const tCbza = (detalleCache[planilla.id_planilla] ?? []).reduce((s, r) => s + Number(r.importe_cobrado), 0)
 
                         return (

@@ -101,7 +101,7 @@ export interface NuevoDetalle {
     desc_banco?:       string
     fecha_deposito?:   string
     numero_operacion?: string
-    numero_cheque?:    string
+    // Sin numero_cheque: contabilidad ya no acepta cheques (el backend los rechaza).
 }
 
 export interface ResumenDia {

@@ -87,6 +87,22 @@ export function claveDocumento(r: Pick<MovimientoPlanilla, 'tipo_documento' | 's
     return !serie && !numero ? null : `${String(r.tipo_documento ?? '').trim()}|${serie}|${numero}`
 }
 
+/**
+ * Total de documentos: cada factura cuenta UNA vez aunque se cobre en varios registros (un registro por depósito),
+ * con su mayor importe informado; los registros sin documento cuentan cada uno. Igual que el backend y la app.
+ */
+export function totalDocumentos(registros: Pick<MovimientoPlanilla, 'tipo_documento' | 'serie' | 'numero_doc' | 'importe'>[]): number {
+    const porDoc = new Map<string, number>()
+    let sinDoc = 0
+    for (const r of registros) {
+        const centimos = Math.round((Number(r.importe) || 0) * 100)
+        const k = claveDocumento(r)
+        if (k === null) sinDoc += centimos
+        else porDoc.set(k, Math.max(porDoc.get(k) ?? 0, centimos))
+    }
+    return (sinDoc + [...porDoc.values()].reduce((s, n) => s + n, 0)) / 100
+}
+
 const mismoDeposito = (r: MovimientoPlanilla, d: DepositoPlanilla) =>
     String(r.numero_operacion ?? '').trim() === d.numero_operacion.trim()
     && (!d.cod_banco || !r.cod_banco || r.cod_banco === d.cod_banco)

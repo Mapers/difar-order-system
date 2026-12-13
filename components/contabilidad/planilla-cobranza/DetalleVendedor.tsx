@@ -7,7 +7,7 @@ import {
 } from 'lucide-react'
 import { ExportarPlanillaFormato } from './ExportarPlanillaFormato'
 import {CatalogosBanco, PlanillaCabecera, PlanillaDetalle, TipoComprobante} from "@/app/types/planilla-types";
-import {fmtFecha, fmtHora, fmtMoney} from "@/lib/planilla.helper";
+import {fmtFecha, fmtHora, fmtMoney, totalDocumentos} from "@/lib/planilla.helper";
 import MiniTabla from "@/components/contabilidad/planilla-cobranza/Minitabla";
 
 interface Props {
@@ -39,7 +39,7 @@ export default function DetalleVendedor({
 
     const isEditing  = editId === planilla.id_planilla
     const registros  = isEditing ? editRegs : detalle
-    const tDocs      = registros.reduce((s, r) => s + Number(r.importe), 0)
+    const tDocs      = totalDocumentos(registros)
     const tCbza      = registros.reduce((s, r) => s + Number(r.importe_cobrado), 0)
 
     return (

@@ -19,7 +19,7 @@ import {
     AdminInfo, CatalogosBanco,
     PlanillaCabecera, PlanillaCajaEstado, PlanillaDetalle, TipoComprobante,
 } from "@/app/types/planilla-types"
-import { fmtFecha, fmtHora, fmtMoney } from "@/lib/planilla.helper"
+import { fmtFecha, fmtHora, fmtMoney, totalDocumentos } from "@/lib/planilla.helper"
 import MiniTabla from "@/components/contabilidad/planilla-cobranza/Minitabla"
 import { ExportarPlanillaFormato } from "@/components/contabilidad/planilla-cobranza/ExportarPlanillaFormato"
 
@@ -46,7 +46,7 @@ export default function DetalleAdmin({
     const [obsTexto, setObsTexto] = useState('')
 
     const yaGestionada = planilla.estado === 'validado' || planilla.estado === 'rechazado'
-    const tDocs = detalle.reduce((s, r) => s + Number(r.importe), 0)
+    const tDocs = totalDocumentos(detalle)
     const tCbza = detalle.reduce((s, r) => s + Number(r.importe_cobrado), 0)
     // Solo las filas con importe cobrado van a caja; las que están en 0 no hubo pago.
     const conCobro  = detalle.filter(r => Number(r.importe_cobrado) > 0)

@@ -1,11 +1,12 @@
 import axios from 'axios';
 import { toast } from "@/app/hooks/useToast"
 
-export const publicApi = 'https://backend-difar.backend-l23.click';
+// Backend: produccion por defecto; en local se define NEXT_PUBLIC_API_URL en .env.local (ej. http://localhost:4000).
+export const publicApi = (process.env.NEXT_PUBLIC_API_URL || 'https://backend-difar.backend-l23.click').replace(/\/+$/, '');
 
 const apiClient = axios.create({
   //  baseURL: 'https://3qavkuqp3f.us-west-2.awsapprunner.com/api',
-    baseURL: 'https://backend-difar.backend-l23.click/api',
+    baseURL: `${publicApi}/api`,
   // baseURL: 'http://localhost:4000/api',
   timeout: 120000,
   // headers: {

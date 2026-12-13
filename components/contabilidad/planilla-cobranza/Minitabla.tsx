@@ -1,7 +1,7 @@
 'use client'
 
 import {CatalogosBanco, PlanillaDetalle, TipoComprobante} from "@/app/types/planilla-types";
-import {fmtFecha, fmtMoney, siglaBanco} from "@/lib/planilla.helper";
+import {fmtFecha, fmtMoney, siglaBanco, totalDocumentos} from "@/lib/planilla.helper";
 
 interface Props {
     registros:         PlanillaDetalle[]
@@ -50,7 +50,7 @@ export default function MiniTabla({
     const change = (id: number, campo: string, valor: string) =>
         onCambiar?.(id, campo, valor)
 
-    const tDocs = registros.reduce((s, r) => s + Number(r.importe), 0)
+    const tDocs = totalDocumentos(registros)
     const tCbza = registros.reduce((s, r) => s + Number(r.importe_cobrado), 0)
 
     return (

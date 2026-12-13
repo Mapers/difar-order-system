@@ -2,6 +2,7 @@ import { PDFDocument, PDFFont, PDFPage, StandardFonts, rgb, RGB } from 'pdf-lib'
 import { cargarLogoPdf, sanitizarPdf, truncarPdf } from '@/components/reporte/pdfCabecera'
 import { crearPdfReporte, hexARgb, aclarar, OpcionesPdfReporte } from '@/components/reporte/pdfOpciones'
 import { CatalogosBanco, PlanillaCabecera, PlanillaDetalle, TipoComprobante } from '@/app/types/planilla-types'
+import { totalDocumentos } from '@/lib/planilla.helper'
 
 /**
  * PDF de la planilla de cobranza con el mismo formato que la planilla impresa
@@ -121,7 +122,7 @@ export async function construirPdfPlanilla(
     const suave  = aclarar(acento, 0.88)
 
     const impresoEn = fechaHora(new Date().toISOString())
-    const totalDocs = detalle.reduce((s, r) => s + (Number(r.importe) || 0), 0)
+    const totalDocs = totalDocumentos(detalle)
     const totalCbza = detalle.reduce((s, r) => s + (Number(r.importe_cobrado) || 0), 0)
 
     // Filas por página: la última deja espacio para totales, observaciones y leyendas.
