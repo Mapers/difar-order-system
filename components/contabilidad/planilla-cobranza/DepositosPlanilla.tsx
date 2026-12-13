@@ -1,48 +1,17 @@
 'use client'
 
 import { useEffect, useState } from 'react'
-import { Landmark, PiggyBank } from 'lucide-react'
+import { AlertTriangle, CheckCircle2, Landmark, PiggyBank, Wallet } from 'lucide-react'
 import apiClient from '@/app/api/client'
-import { PlanillaDetalle } from '@/app/types/planilla-types'
+import { CatalogosBanco } from '@/app/types/planilla-types'
 import { fmtFecha, fmtMoney } from '@/lib/planilla.helper'
+import {
+    ConciliacionPlanilla, DepositoPlanilla, EstadoExcedente, VoucherConciliado,
+} from '@/lib/conciliacionPlanilla'
 
-/** Anticipo (13 OP, cuenta 122) con que Libro Caja registró el sobrante de un depósito del cliente. */
-interface AnticipoDeposito {
-    documento:  string
-    fecha:      string | null
-    importe:    number
-    usado:      number
-    disponible: number
-}
-
-interface DepositoPlanilla {
-    id_deposito:      number
-    numero_operacion: string | null
-    fecha_deposito:   string | null
-    importe:          number | null
-    aplicado:         number
-    por_distribuir:   number | null
-    titular:          'CLIENTE' | 'VENDEDOR'
-    nombre_cliente:   string | null
-    aplicaciones:     { id_detalle: number; importe_aplicado: number }[]
-    anticipo:         AnticipoDeposito | null
-}
-
-const EPS = 0.005
-
-/**
- * Depósitos (vouchers) que respaldan la planilla y en qué terminó cada uno: lo aplicado a facturas y, si el depósito es
- * del CLIENTE y sobró, su saldo a favor. Contablemente ese sobrante es un anticipo (cuenta 122): Libro Caja lo registra
- * como documento 13 OP al aceptar el último cobro del depósito, y se descuenta cuando se usa en otra factura.
- */
-export default function DepositosPlanilla({ idPlanilla, detalle, recargar }: {
-    idPlanilla: number
-    detalle:    PlanillaDetalle[]
-    /** Cambia cuando hay que volver a consultar (p. ej. tras aceptar cobros en caja). */
-    recargar?:  unknown
-}) {
+/** Depósitos (vouchers) de la planilla con sus aplicaciones y su anticipo. null mientras carga o si falló. */
+export function useDepositosPlanilla(idPlanilla: number, recargar?: unknown) {
     const [depositos, setDepositos] = useState<DepositoPlanilla[] | null>(null)
-
     useEffect(() => {
         let vigente = true
         apiClient.get(`/planilla-cobranza/${idPlanilla}/depositos`)
@@ -50,91 +19,176 @@ export default function DepositosPlanilla({ idPlanilla, detalle, recargar }: {
             .catch(() => { if (vigente) setDepositos(null) })
         return () => { vigente = false }
     }, [idPlanilla, recargar])
+    return depositos
+}
 
-    if (!depositos?.length) return null
+const ESTADO: Record<EstadoExcedente, { texto: string; clase: string }> = {
+    sin_excedente:       { texto: 'Cubierto por completo',                      clase: 'text-muted-foreground' },
+    anticipo_registrado: { texto: 'Anticipo registrado en Libro Caja',          clase: 'text-emerald-700 dark:text-emerald-400' },
+    anticipo_pendiente:  { texto: 'Anticipo: se registra al aceptar en Libro Caja', clase: 'text-amber-700 dark:text-amber-400' },
+    diferencia_vendedor: { texto: 'Diferencia: el depósito del vendedor debe cubrir solo cobros', clase: 'text-red-700 dark:text-red-400' },
+    importe_desconocido: { texto: 'Voucher sin importe registrado',              clase: 'text-amber-700 dark:text-amber-400' },
+}
 
-    const enPlanilla = new Set(detalle.map(d => d.id_detalle))
-    const docDe = (id: number) => {
-        const r = detalle.find(d => d.id_detalle === id)
-        return r ? `${r.serie ?? ''}-${r.numero_doc ?? ''}` : `registro ${id}`
-    }
-    const saldoFavorTotal = depositos.reduce((s, d) =>
-        s + (d.titular === 'CLIENTE' && (d.por_distribuir ?? 0) > EPS ? (d.por_distribuir ?? 0) : 0), 0)
+function BloqueVoucher({ v, banco, ajeno = false }: { v: VoucherConciliado; banco: string; ajeno?: boolean }) {
+    const esCliente = v.titular === 'CLIENTE'
+    const conExcedente = !ajeno && v.excedente > 0.004
+    return (
+        <tbody className="border-t-[1.5px] border-slate-300 first:border-t-0 dark:border-slate-700">
+            <tr className="bg-slate-50/80 dark:bg-slate-900/40">
+                <td colSpan={2} className="px-3 py-2">
+                    <span className="font-mono text-[13px] font-bold text-foreground">Op. {v.numero_operacion || '—'}</span>
+                    <span className="ml-2 text-muted-foreground">{[banco, fmtFecha(v.fecha)].filter(Boolean).join(' · ')}</span>
+                    <span className={`ml-2 rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide ${esCliente
+                        ? 'bg-indigo-100 text-indigo-700 dark:bg-indigo-500/20 dark:text-indigo-200'
+                        : 'bg-slate-200 text-slate-700 dark:bg-slate-700 dark:text-slate-200'}`}>
+                        {esCliente ? `Depósito del cliente${v.nombre_cliente ? ` · ${v.nombre_cliente}` : ''}` : 'Depósito del vendedor'}
+                    </span>
+                    {ajeno && <span className="ml-2 text-[11px] text-emerald-700 dark:text-emerald-400">saldo a favor de una planilla anterior</span>}
+                </td>
+                <td className="px-3 py-2 text-right font-mono text-[13px] font-bold text-foreground">
+                    {ajeno ? '' : v.importe === null ? '—' : fmtMoney(v.importe)}
+                </td>
+            </tr>
+            {v.lineas.map(l => (
+                <tr key={l.id_detalle} className="border-t border-dashed border-slate-200 dark:border-slate-800">
+                    <td className="py-1.5 pl-8 pr-3 text-foreground">{l.cliente}</td>
+                    <td className="px-3 py-1.5 font-mono">{l.documento}</td>
+                    <td className="px-3 py-1.5 text-right font-mono">{fmtMoney(l.importe)}</td>
+                </tr>
+            ))}
+            {conExcedente && (
+                <tr className="border-t border-dashed border-slate-200 bg-emerald-50/60 dark:border-slate-800 dark:bg-emerald-950/20">
+                    <td className="py-1.5 pl-8 pr-3">
+                        <span className={`font-semibold ${ESTADO[v.estado].clase}`}>
+                            {v.estado === 'diferencia_vendedor' ? 'Sin aplicar' : `Saldo a favor de ${v.nombre_cliente ?? 'el cliente'}`}
+                        </span>
+                        <span className="block text-[11px] text-muted-foreground">{ESTADO[v.estado].texto}</span>
+                    </td>
+                    <td className="px-3 py-1.5 font-mono">
+                        {v.anticipo ? (
+                            <>
+                                <span className="font-semibold text-emerald-700 dark:text-emerald-400">{v.anticipo.documento}</span>
+                                <span className="block text-[11px] text-muted-foreground">
+                                    Cta 122{v.anticipo.usado > 0.004 && <> · usado {fmtMoney(v.anticipo.usado)}</>} · disponible {fmtMoney(v.anticipo.disponible)}
+                                </span>
+                            </>
+                        ) : v.estado === 'anticipo_pendiente' ? <span className="text-muted-foreground">13 OP-{Number(v.numero_operacion) || v.numero_operacion} (por registrar)</span> : null}
+                    </td>
+                    <td className={`px-3 py-1.5 text-right font-mono font-bold ${ESTADO[v.estado].clase}`}>{fmtMoney(v.excedente)}</td>
+                </tr>
+            )}
+            {!ajeno && v.importe !== null && (
+                <tr className="border-t border-slate-200 dark:border-slate-800">
+                    <td colSpan={2} className="py-1 pl-8 pr-3 text-[11px] text-muted-foreground">
+                        Aplicado {fmtMoney(v.aplicado)}{conExcedente && <> + {v.estado === 'diferencia_vendedor' ? 'sin aplicar' : 'anticipo'} {fmtMoney(v.excedente)}</>}
+                    </td>
+                    <td className="px-3 py-1 text-right text-[11px]">
+                        {v.estado === 'diferencia_vendedor'
+                            ? <span className="inline-flex items-center gap-1 font-semibold text-red-700 dark:text-red-400"><AlertTriangle className="h-3 w-3" /> revisar</span>
+                            : <span className="inline-flex items-center gap-1 font-semibold text-emerald-700 dark:text-emerald-400"><CheckCircle2 className="h-3 w-3" /> cuadra</span>}
+                    </td>
+                </tr>
+            )}
+        </tbody>
+    )
+}
+
+/** Resumen que cuadra la planilla con los vouchers: depositado = aplicado + anticipos (+ diferencias). */
+export function ResumenConciliacion({ c }: { c: ConciliacionPlanilla }) {
+    const t = c.totales
+    const items: { et: string; valor: number; clase: string; signo?: string }[] = [
+        { et: 'Aplicado a facturas', valor: t.aplicadoVoucher, clase: 'text-foreground' },
+        ...(t.anticipos > 0.004 ? [{ et: 'Anticipos generados (cta 122)', valor: t.anticipos, clase: 'text-emerald-700 dark:text-emerald-400', signo: '+' }] : []),
+        ...(t.diferencias > 0.004 ? [{ et: 'Sin aplicar (revisar)', valor: t.diferencias, clase: 'text-red-700 dark:text-red-400', signo: '+' }] : []),
+    ]
+    return (
+        <div className="grid gap-3 lg:grid-cols-[1.1fr_2fr]">
+            <div className="rounded-xl border border-indigo-200 bg-indigo-50 px-4 py-2.5 dark:border-indigo-900 dark:bg-indigo-950/40">
+                <p className="inline-flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground"><Landmark className="h-3 w-3" /> Total depositado (vouchers)</p>
+                <p className="mt-0.5 font-mono text-lg font-bold text-indigo-700 dark:text-indigo-300">{fmtMoney(t.depositado)}</p>
+                {t.importeDesconocido && <p className="text-[11px] text-amber-700 dark:text-amber-400">Hay vouchers sin importe registrado</p>}
+            </div>
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl border bg-background px-4 py-2.5">
+                {items.map(i => (
+                    <div key={i.et} className="flex items-baseline gap-2">
+                        {i.signo && <span className="text-muted-foreground">{i.signo}</span>}
+                        <div>
+                            <p className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">{i.et}</p>
+                            <p className={`font-mono text-base font-bold ${i.clase}`}>{fmtMoney(i.valor)}</p>
+                        </div>
+                    </div>
+                ))}
+                <span className={`ml-auto inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-bold ${Math.abs(t.descuadre) < 0.005
+                    ? 'bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200 dark:bg-emerald-950 dark:text-emerald-300 dark:ring-emerald-800'
+                    : 'bg-red-50 text-red-700 ring-1 ring-red-200 dark:bg-red-950 dark:text-red-300 dark:ring-red-800'}`}>
+                    {Math.abs(t.descuadre) < 0.005
+                        ? <><CheckCircle2 className="h-3.5 w-3.5" /> Cuadra con los vouchers</>
+                        : <><AlertTriangle className="h-3.5 w-3.5" /> Descuadre {fmtMoney(t.descuadre)}</>}
+                </span>
+            </div>
+            {(t.aplicadoSaldoFavor > 0.004 || t.sinDeposito > 0.004) && (
+                <p className="text-xs text-muted-foreground lg:col-span-2">
+                    Total cobrado {fmtMoney(t.cobrado)} = con vouchers {fmtMoney(t.aplicadoVoucher)}
+                    {t.aplicadoSaldoFavor > 0.004 && <> + con saldo a favor de planillas anteriores {fmtMoney(t.aplicadoSaldoFavor)} (no entra al banco)</>}
+                    {t.sinDeposito > 0.004 && <> + sin depósito {fmtMoney(t.sinDeposito)}</>}
+                </p>
+            )}
+        </div>
+    )
+}
+
+/**
+ * Conciliación de vouchers: cada depósito con las facturas que cubre y su excedente. Si el depósito es del CLIENTE,
+ * el excedente es su saldo a favor (anticipo, cuenta 122); si es del VENDEDOR no debe haber excedente.
+ */
+export default function DepositosPlanilla({ conciliacion, bancos }: {
+    conciliacion: ConciliacionPlanilla
+    bancos:       CatalogosBanco[]
+}) {
+    const c = conciliacion
+    if (!c.vouchers.length && !c.saldosFavorUsados.length) return null
+    const banco = (cod: string | null) => bancos.find(b => b.CodigoEntidadFinanciera === cod)?.DescripcionEntidadFinanciera ?? ''
 
     return (
         <div className="overflow-hidden rounded-2xl border bg-background">
             <div className="flex flex-wrap items-center justify-between gap-2 border-b bg-slate-200/80 px-4 py-2 dark:bg-slate-800">
                 <p className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-slate-700 dark:text-slate-200">
-                    <Landmark className="h-3.5 w-3.5" /> Depósitos de la planilla
+                    <Landmark className="h-3.5 w-3.5" /> Conciliación de vouchers
                 </p>
-                {saldoFavorTotal > EPS && (
+                {c.totales.anticipos > 0.004 && (
                     <span className="inline-flex items-center gap-1 rounded-full border border-emerald-300 bg-emerald-50 px-2.5 py-0.5 text-[11px] font-bold text-emerald-700 dark:border-emerald-800 dark:bg-emerald-950 dark:text-emerald-300">
-                        <PiggyBank className="h-3 w-3" /> Saldo a favor de clientes: {fmtMoney(saldoFavorTotal)}
+                        <PiggyBank className="h-3 w-3" /> Anticipos de clientes: {fmtMoney(c.totales.anticipos)}
                     </span>
                 )}
             </div>
-
             <div className="overflow-x-auto">
                 <table className="w-full text-xs">
                     <thead className="text-[10px] uppercase tracking-wider text-muted-foreground">
                     <tr className="border-b">
-                        <th className="px-3 py-2 text-left font-semibold">N° operación</th>
-                        <th className="px-3 py-2 text-left font-semibold">Fecha</th>
-                        <th className="px-3 py-2 text-left font-semibold">Depositó</th>
+                        <th className="px-3 py-2 text-left font-semibold">Voucher / cliente</th>
+                        <th className="px-3 py-2 text-left font-semibold">Documento</th>
                         <th className="px-3 py-2 text-right font-semibold">Importe</th>
-                        <th className="px-3 py-2 text-left font-semibold">Aplicado a</th>
-                        <th className="px-3 py-2 text-right font-semibold">Saldo a favor</th>
-                        <th className="px-3 py-2 text-left font-semibold">Anticipo (cta 122)</th>
                     </tr>
                     </thead>
-                    <tbody className="divide-y">
-                    {depositos.map(d => {
-                        const sobra = d.por_distribuir ?? 0
-                        const esCliente = d.titular === 'CLIENTE'
-                        return (
-                            <tr key={d.id_deposito} className="align-top">
-                                <td className="px-3 py-2 font-mono font-semibold text-foreground">{d.numero_operacion || '—'}</td>
-                                <td className="px-3 py-2 whitespace-nowrap">{fmtFecha(d.fecha_deposito)}</td>
-                                <td className="px-3 py-2">
-                                    {esCliente
-                                        ? <><span className="font-semibold text-foreground">Cliente</span>{d.nombre_cliente && <span className="block text-[11px] text-muted-foreground">{d.nombre_cliente}</span>}</>
-                                        : <span className="text-muted-foreground">Vendedor</span>}
-                                </td>
-                                <td className="px-3 py-2 text-right font-mono font-semibold text-foreground">{d.importe === null ? '—' : fmtMoney(d.importe)}</td>
-                                <td className="px-3 py-2">
-                                    <ul className="space-y-0.5">
-                                        {d.aplicaciones.map(a => (
-                                            <li key={a.id_detalle} className="whitespace-nowrap">
-                                                <span className="font-mono">{docDe(a.id_detalle)}</span>
-                                                <span className="text-muted-foreground"> · {fmtMoney(a.importe_aplicado)}</span>
-                                                {!enPlanilla.has(a.id_detalle) && <span className="text-muted-foreground"> (otra planilla)</span>}
-                                            </li>
-                                        ))}
-                                    </ul>
-                                </td>
-                                <td className={`px-3 py-2 text-right font-mono font-bold ${esCliente && sobra > EPS ? 'text-emerald-700 dark:text-emerald-400' : 'text-muted-foreground'}`}>
-                                    {esCliente && sobra > EPS ? fmtMoney(sobra) : '—'}
-                                </td>
-                                <td className="px-3 py-2">
-                                    {d.anticipo ? (
-                                        <div>
-                                            <span className="font-mono font-semibold text-emerald-700 dark:text-emerald-400">{d.anticipo.documento}</span>
-                                            <span className="block text-[11px] text-muted-foreground">
-                                                Registrado {fmtFecha(d.anticipo.fecha)} por {fmtMoney(d.anticipo.importe)}
-                                                {d.anticipo.usado > EPS && <> · usado {fmtMoney(d.anticipo.usado)}</>}
-                                                {' · '}disponible {fmtMoney(d.anticipo.disponible)}
-                                            </span>
-                                        </div>
-                                    ) : esCliente && sobra > EPS ? (
-                                        <span className="text-[11px] text-amber-700 dark:text-amber-400">
-                                            Se registrará al aceptar sus cobros en Libro Caja
-                                        </span>
-                                    ) : <span className="text-muted-foreground">—</span>}
-                                </td>
+                    {c.vouchers.map(v => <BloqueVoucher key={v.id_deposito} v={v} banco={banco(v.cod_banco)} />)}
+                    {c.saldosFavorUsados.map(v => <BloqueVoucher key={`a-${v.id_deposito}`} v={v} banco={banco(v.cod_banco)} ajeno />)}
+                    {c.sinDeposito.length > 0 && (
+                        <tbody className="border-t-[1.5px] border-slate-300 dark:border-slate-700">
+                        <tr className="bg-amber-50/70 dark:bg-amber-950/20">
+                            <td colSpan={3} className="px-3 py-2 font-semibold text-amber-800 dark:text-amber-300">
+                                <Wallet className="mr-1.5 inline h-3.5 w-3.5" /> Cobros sin depósito
+                            </td>
+                        </tr>
+                        {c.sinDeposito.map(l => (
+                            <tr key={l.id_detalle} className="border-t border-dashed border-slate-200 dark:border-slate-800">
+                                <td className="py-1.5 pl-8 pr-3 text-foreground">{l.cliente}</td>
+                                <td className="px-3 py-1.5 font-mono">{l.documento}</td>
+                                <td className="px-3 py-1.5 text-right font-mono">{fmtMoney(l.importe)}</td>
                             </tr>
-                        )
-                    })}
-                    </tbody>
+                        ))}
+                        </tbody>
+                    )}
                 </table>
             </div>
         </div>

@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -22,7 +22,8 @@ import {
 import { fmtFecha, fmtHora, fmtMoney, totalDocumentos } from "@/lib/planilla.helper"
 import MiniTabla from "@/components/contabilidad/planilla-cobranza/Minitabla"
 import { ExportarPlanillaFormato } from "@/components/contabilidad/planilla-cobranza/ExportarPlanillaFormato"
-import DepositosPlanilla from "@/components/contabilidad/planilla-cobranza/DepositosPlanilla"
+import DepositosPlanilla, { ResumenConciliacion, useDepositosPlanilla } from "@/components/contabilidad/planilla-cobranza/DepositosPlanilla"
+import { conciliarPlanilla } from "@/lib/conciliacionPlanilla"
 
 interface Props {
     planilla:         PlanillaCabecera
@@ -88,6 +89,12 @@ export default function DetalleAdmin({
     })
     const todoEnLibro = conCobro.length > 0 && aceptadosCaja === conCobro.length
 
+    // Vouchers de la planilla: lo depositado se concilia con lo aplicado a facturas y los anticipos (cta 122).
+    const depositos = useDepositosPlanilla(planilla.id_planilla, aceptadosCaja)
+    const conciliacion = useMemo(
+        () => depositos ? conciliarPlanilla(planilla.id_planilla, detalle, depositos) : null,
+        [depositos, detalle, planilla.id_planilla])
+
     const puedeEliminar = planilla.estado !== 'validado' || (estadoCaja !== null && aceptadosCaja === 0)
 
     const [eliminarOpen, setEliminarOpen] = useState(false)
@@ -151,7 +158,7 @@ export default function DetalleAdmin({
                             Tiene cobros aceptados en Libro Caja: para eliminarla, primero revierte esos cobros en Libro Caja y Bancos &gt; Planillas de cobranza &gt; Historial.
                         </span>
                     )}
-                    <ExportarPlanillaFormato planilla={planilla} detalle={detalle} disabled={loadingDet}
+                    <ExportarPlanillaFormato planilla={planilla} detalle={detalle} disabled={loadingDet} depositos={depositos}
                                              tiposComprobante={tiposComprobante} bancos={bancos} />
                 </div>
 
@@ -269,9 +276,7 @@ export default function DetalleAdmin({
                     />
                 )}
 
-                {!loadingDet && (
-                    <DepositosPlanilla idPlanilla={planilla.id_planilla} detalle={detalle} recargar={aceptadosCaja} />
-                )}
+                {!loadingDet && conciliacion && <DepositosPlanilla conciliacion={conciliacion} bancos={bancos} />}
 
                 <div className="hidden lg:grid grid-cols-3 gap-3">
                     <div className="rounded-xl border bg-background px-4 py-2.5">
@@ -279,7 +284,7 @@ export default function DetalleAdmin({
                         <p className="mt-0.5 font-mono text-lg font-bold text-blue-700 dark:text-blue-400">{fmtMoney(tDocs)}</p>
                     </div>
                     <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 dark:border-emerald-900 dark:bg-emerald-950/40">
-                        <p className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">Total cobrado</p>
+                        <p className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">Total cobrado (aplicado a facturas)</p>
                         <p className="mt-0.5 font-mono text-lg font-bold text-emerald-700 dark:text-emerald-400">{fmtMoney(tCbza)}</p>
                     </div>
                     <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-2.5 dark:border-amber-900 dark:bg-amber-950/40">
@@ -287,6 +292,8 @@ export default function DetalleAdmin({
                         <p className="mt-0.5 font-mono text-lg font-bold text-amber-700 dark:text-amber-400">{fmtMoney(Math.max(0, tDocs - tCbza))}</p>
                     </div>
                 </div>
+
+                {!loadingDet && conciliacion && conciliacion.vouchers.length > 0 && <ResumenConciliacion c={conciliacion} />}
 
                 {/* Enviar a caja no cancela las facturas: contabilidad tiene que aceptar los cobros. */}
                 {planilla.estado === 'validado' && pendientesCaja > 0 && (

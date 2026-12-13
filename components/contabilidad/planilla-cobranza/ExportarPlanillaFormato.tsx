@@ -8,6 +8,7 @@ import { AnexosPlanilla, construirPdfPlanilla } from '@/components/contabilidad/
 import apiClient, { publicApi } from '@/app/api/client'
 import { OpcionesPdfReporte } from '@/components/reporte/pdfOpciones'
 import { CatalogosBanco, PlanillaCabecera, PlanillaDetalle, TipoComprobante } from '@/app/types/planilla-types'
+import { conciliarPlanilla, DepositoPlanilla } from '@/lib/conciliacionPlanilla'
 
 type VoucherPlanilla = { id_detalle: number; ruta_archivo: string }
 
@@ -32,7 +33,7 @@ async function buscarRecibos(numeros: string[]): Promise<Record<string, string>>
 
 /** Botón que abre la vista previa de la planilla en el formato impreso (admin y vendedor). */
 export function ExportarPlanillaFormato({
-    planilla, detalle, tiposComprobante, bancos, etiqueta = 'Exportar planilla', disabled = false, vouchers,
+    planilla, detalle, tiposComprobante, bancos, etiqueta = 'Exportar planilla', disabled = false, vouchers, depositos,
 }: {
     planilla:         PlanillaCabecera
     detalle:          PlanillaDetalle[]
@@ -42,12 +43,24 @@ export function ExportarPlanillaFormato({
     disabled?:        boolean
     /** Vouchers de la planilla (por registro); si no se pasan se toman de planilla.vouchers. */
     vouchers?:        VoucherPlanilla[]
+    /** Depósitos de la planilla (conciliación de vouchers); si no se pasan se consultan al generar. */
+    depositos?:       DepositoPlanilla[] | null
 }) {
     const [abierto, setAbierto] = useState(false)
     const recibosRef = useRef<Promise<Record<string, string>> | null>(null)
 
     const listaVouchers: VoucherPlanilla[] = vouchers ?? (planilla as any).vouchers ?? []
     const numerosRecibo = Array.from(new Set(detalle.map(r => r.numero_recibo).filter((n): n is string => !!n)))
+
+    const obtenerDepositos = async (): Promise<DepositoPlanilla[]> => {
+        if (depositos) return depositos
+        try {
+            const res = await apiClient.get(`/planilla-cobranza/${planilla.id_planilla}/depositos`)
+            return res.data?.data?.depositos ?? []
+        } catch {
+            return []   // sin depósitos el PDF sale como antes, sin la conciliación
+        }
+    }
 
     const generar = async (op: OpcionesPdfReporte) => {
         let anexos: AnexosPlanilla | undefined
@@ -58,7 +71,8 @@ export function ExportarPlanillaFormato({
                 recibos:  op.extras?.recibos ? await recibosRef.current! : {},
             }
         }
-        return construirPdfPlanilla(planilla, detalle, tiposComprobante, bancos, op, anexos)
+        const conciliacion = conciliarPlanilla(planilla.id_planilla, detalle, await obtenerDepositos())
+        return construirPdfPlanilla(planilla, detalle, tiposComprobante, bancos, op, anexos, conciliacion)
     }
     return (
         <>

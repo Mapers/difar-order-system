@@ -3,6 +3,7 @@ import { cargarLogoPdf, sanitizarPdf, truncarPdf } from '@/components/reporte/pd
 import { crearPdfReporte, hexARgb, aclarar, OpcionesPdfReporte } from '@/components/reporte/pdfOpciones'
 import { CatalogosBanco, PlanillaCabecera, PlanillaDetalle, TipoComprobante } from '@/app/types/planilla-types'
 import { totalDocumentos } from '@/lib/planilla.helper'
+import { ConciliacionPlanilla, VoucherConciliado } from '@/lib/conciliacionPlanilla'
 
 /**
  * PDF de la planilla de cobranza con el mismo formato que la planilla impresa
@@ -111,6 +112,7 @@ export async function construirPdfPlanilla(
     bancos: CatalogosBanco[],
     op: OpcionesPdfReporte,
     anexos?: AnexosPlanilla,
+    conciliacion?: ConciliacionPlanilla,
 ): Promise<Uint8Array> {
     const pdf = await crearPdfReporte(op.tamanoLetra)
     const fuentes: Fuentes = {
@@ -247,6 +249,15 @@ export async function construirPdfPlanilla(
         }
         totalCaja('TOTAL', 'DOCUMENTOS', totalDocs, 5, 60)
         totalCaja('TOTAL', 'COBRADOS', totalCbza, 7, COLS[6].w)
+        // Cuadre con el banco: lo depositado en los vouchers = lo aplicado a facturas + anticipos de clientes.
+        if (conciliacion && conciliacion.vouchers.length) {
+            const t = conciliacion.totales
+            const partes = [`Aplicado a facturas S/ ${monto(t.aplicadoVoucher) || '0.00'}`]
+            if (t.anticipos > 0.004) partes.push(`Anticipos (cta 122) S/ ${monto(t.anticipos)}`)
+            if (t.diferencias > 0.004) partes.push(`Sin aplicar S/ ${monto(t.diferencias)}`)
+            texto(page, fuentes.negrita, `TOTAL DEPOSITADO (VOUCHERS): S/ ${monto(t.depositado) || '0.00'}`, M, y - 10, 300, 8, 'left', acento)
+            texto(page, fuentes.normal, `= ${partes.join(' + ')}`, M, y - 20, 300, 7, 'left', NEGRO)
+        }
         y -= 32
 
         // ── Observaciones ───────────────────────────────────────────────────
@@ -270,10 +281,117 @@ export async function construirPdfPlanilla(
         leyenda(page, fuentes, 'CÓDIGO BCO.', leyBancos, M + anchoObs + 166, y, W - anchoObs - 166, acento)
     })
 
+    if (conciliacion && (conciliacion.vouchers.length || conciliacion.saldosFavorUsados.length))
+        dibujarConciliacion(pdf, fuentes, planilla, conciliacion, bancos, acento)
+
     if (anexos && (op.extras?.vouchers || op.extras?.recibos))
         await anexarPorRegistro(pdf, fuentes, planilla, detalle, bancos, anexos, acento, !!op.extras?.vouchers, !!op.extras?.recibos)
 
     return pdf.save()
+}
+
+// ─── Conciliación de vouchers ────────────────────────────────────────────────
+
+const VERDE = rgb(0.02, 0.45, 0.3)
+
+/**
+ * Hoja de conciliación: cada voucher con las facturas que cubre y su excedente. Si el depósito es del cliente, el
+ * excedente es su saldo a favor (anticipo 13 OP, cuenta 122); si es del vendedor no debe haberlo (se marca a revisar).
+ * Al final, el cuadre: total depositado = aplicado a facturas + anticipos (+ sin aplicar).
+ */
+function dibujarConciliacion(pdf: PDFDocument, f: Fuentes, planilla: PlanillaCabecera, c: ConciliacionPlanilla,
+                             bancos: CatalogosBanco[], acento: RGB) {
+    const nombreBanco = (cod: string | null) => bancos.find(b => b.CodigoEntidadFinanciera === cod)?.DescripcionEntidadFinanciera ?? ''
+    // Columnas: voucher/cliente | documento | importe | observación
+    const C = [{ x: M, w: 300 }, { x: M + 300, w: 110 }, { x: M + 410, w: 90 }, { x: M + 500, w: W - 500 }]
+    const ALTO = 15
+    let page: PDFPage
+    let y = 0
+    let hoja = 0
+
+    const nuevaHoja = () => {
+        page = pdf.addPage([PAGE_W, PAGE_H])
+        hoja += 1
+        cabeceraAnexo(page, f, 'CONCILIACIÓN DE VOUCHERS',
+            `Planilla N° ${planilla.numero_planilla} · ${planilla.nombre_vendedor ?? ''}${hoja > 1 ? ` · continuación ${hoja}` : ''}`, acento)
+        y = PAGE_H - M - 50
+        redondeado(page, M, y - 14, W, 14, { radios: [R, R, 0, 0], fondo: aclarar(acento, 0.85) })
+        ;['VOUCHER / CLIENTE', 'DOCUMENTO', 'IMPORTE', 'OBSERVACIÓN'].forEach((h, i) =>
+            texto(page, f.negrita, h, C[i].x, y - 10, C[i].w, 7, i === 2 ? 'right' : 'left', acento))
+        y -= 14
+    }
+    const fila = (celdas: string[], { negrita = false, fondo, color = NEGRO, sangria = 0 }:
+                  { negrita?: boolean; fondo?: RGB; color?: RGB; sangria?: number } = {}) => {
+        if (y - ALTO < M + 70) nuevaHoja()
+        if (fondo) page.drawRectangle({ x: M, y: y - ALTO, width: W, height: ALTO, color: fondo })
+        celdas.forEach((t, i) => {
+            if (!t) return
+            const x = C[i].x + (i === 0 ? sangria : 0)
+            texto(page, negrita ? f.negrita : f.normal, sanitizarPdf(t), x, y - 10.5, C[i].w - (i === 0 ? sangria : 0), 7.5, i === 2 ? 'right' : 'left', color)
+        })
+        linea(page, M, y - ALTO, M + W, y - ALTO)
+        y -= ALTO
+    }
+    const bloque = (v: VoucherConciliado, ajeno: boolean) => {
+        const quien = v.titular === 'CLIENTE' ? `Depósito del cliente${v.nombre_cliente ? ` ${v.nombre_cliente}` : ''}` : 'Depósito del vendedor'
+        const cab = [`Op. ${v.numero_operacion || '-'}`, nombreBanco(v.cod_banco), fechaCorta(v.fecha)].filter(Boolean).join(' · ')
+        fila([cab, '', ajeno ? '' : v.importe === null ? 'sin importe' : monto(v.importe) || '0.00',
+              ajeno ? 'Saldo a favor de una planilla anterior (no entra al banco)' : quien],
+             { negrita: true, fondo: aclarar(acento, 0.93) })
+        v.lineas.forEach(l => fila([l.cliente, l.documento, monto(l.importe) || '0.00', 'Aplicado a la factura'], { sangria: 12 }))
+        if (!ajeno && v.excedente > 0.004) {
+            const vendedor = v.estado === 'diferencia_vendedor'
+            const doc = v.anticipo?.documento ?? (vendedor ? '' : `13 OP-${Number(v.numero_operacion) || v.numero_operacion}`)
+            const obs = vendedor ? 'REVISAR: el depósito del vendedor debe cubrir solo cobros'
+                : v.anticipo ? `Anticipo cta 122 registrado${v.anticipo.usado > 0.004 ? ` · usado ${monto(v.anticipo.usado)}` : ''} · disponible ${monto(v.anticipo.disponible) || '0.00'}`
+                : 'Anticipo cta 122: se registra al aceptar en Libro Caja'
+            fila([vendedor ? 'Sin aplicar' : `Saldo a favor de ${v.nombre_cliente ?? 'el cliente'}`, doc, monto(v.excedente), obs],
+                 { sangria: 12, color: vendedor ? ROJO : VERDE, negrita: true })
+        }
+        if (!ajeno && v.importe !== null) {
+            const cuadra = v.estado !== 'diferencia_vendedor'
+            fila([`Aplicado ${monto(v.aplicado) || '0.00'}${v.excedente > 0.004 ? ` + ${cuadra ? 'anticipo' : 'sin aplicar'} ${monto(v.excedente)}` : ''} = ${monto(v.importe) || '0.00'}`,
+                  '', '', cuadra ? 'Cuadra con el voucher' : 'No cuadra: revisar'], { sangria: 12, color: cuadra ? LINEA : ROJO })
+        }
+        y -= 4
+    }
+
+    nuevaHoja()
+    c.vouchers.forEach(v => bloque(v, false))
+    c.saldosFavorUsados.forEach(v => bloque(v, true))
+    if (c.sinDeposito.length) {
+        fila(['Cobros sin depósito', '', '', 'Efectivo aún no depositado'], { negrita: true, fondo: rgb(1, 0.96, 0.86) })
+        c.sinDeposito.forEach(l => fila([l.cliente, l.documento, monto(l.importe) || '0.00', ''], { sangria: 12 }))
+        y -= 4
+    }
+
+    // ── Cuadre final ────────────────────────────────────────────────────────
+    const t = c.totales
+    const filas: [string, number, RGB][] = [
+        ['TOTAL DEPOSITADO (VOUCHERS)', t.depositado, acento],
+        ['Aplicado a facturas', t.aplicadoVoucher, NEGRO],
+        ...(t.anticipos > 0.004 ? [['Anticipos de clientes generados (cta 122)', t.anticipos, VERDE] as [string, number, RGB]] : []),
+        ...(t.diferencias > 0.004 ? [['Sin aplicar (revisar)', t.diferencias, ROJO] as [string, number, RGB]] : []),
+    ]
+    const extra: string[] = []
+    if (t.aplicadoSaldoFavor > 0.004) extra.push(`con saldo a favor de planillas anteriores S/ ${monto(t.aplicadoSaldoFavor)}`)
+    if (t.sinDeposito > 0.004) extra.push(`sin depósito S/ ${monto(t.sinDeposito)}`)
+    const alto = 18 + filas.length * 13 + 14 + (extra.length ? 12 : 0)
+    if (y - alto < M) nuevaHoja()
+    const x = M + W - 330
+    redondeado(page!, x, y - alto, 330, alto, { borde: acento, fondo: aclarar(acento, 0.96), grosor: 0.9 })
+    texto(page!, f.negrita, 'CUADRE CON EL BANCO', x + 6, y - 12, 200, 8, 'left', acento)
+    filas.forEach(([et, v, col], i) => {
+        const yy = y - 26 - i * 13
+        texto(page!, i === 0 ? f.negrita : f.normal, `${i > 1 ? '+ ' : ''}${et}`, x + 6, yy, 230, 8, 'left', col)
+        texto(page!, f.negrita, `S/ ${monto(v) || '0.00'}`, x + 230, yy, 94, 8, 'right', col)
+    })
+    const yc = y - 26 - filas.length * 13
+    const cuadra = Math.abs(t.descuadre) < 0.005
+    texto(page!, f.negrita, cuadra ? 'Cuadra: depositado = aplicado + anticipos' : `Descuadre: S/ ${monto(t.descuadre)}`,
+          x + 6, yc, 318, 7.5, 'left', cuadra ? VERDE : ROJO)
+    if (extra.length)
+        texto(page!, f.normal, `Total cobrado S/ ${monto(t.cobrado) || '0.00'} incluye ${extra.join(' y ')}`, x + 6, yc - 12, 318, 6.5, 'left', LINEA)
 }
 
 // ─── Anexos ──────────────────────────────────────────────────────────────────
