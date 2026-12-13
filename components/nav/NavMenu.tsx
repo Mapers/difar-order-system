@@ -3,13 +3,14 @@
 import Link from "next/link";
 import { useState } from "react";
 import { usePathname } from "next/navigation";
-import { ChevronDown, ChevronRight } from "lucide-react";
+import { ChevronDown, ChevronRight, Loader2 } from "lucide-react";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { HoverCard, HoverCardContent, HoverCardTrigger } from "@/components/ui/hover-card";
 import { cn } from "@/lib/utils";
 import { useMenuItems } from "@/hooks/useMenuItems";
 import { useSidebar } from "@/context/sidebarContext";
+import { useNavegacionPendiente } from "@/lib/navegacionPendiente";
 
 interface NavMenuProps {
   /** Se llama tras navegar (móvil lo usa para cerrar el drawer). */
@@ -46,6 +47,11 @@ export function NavMenu({ onNavigate }: NavMenuProps) {
   // null = todavía no tocó nada: se muestra abierto el menú de la pantalla donde está.
   const [openItem, setOpenItem] = useState<string | null>(null);
   const { collapsed } = useSidebar();
+  // Opción tocada cuya vista todavía no llega: lleva un spinner.
+  const pendiente = useNavegacionPendiente();
+  const cargando = (href: string) => pendiente?.href === href;
+  const girando = (href: string, clase?: string) =>
+    cargando(href) ? <Loader2 aria-label="Cargando" className={cn("ml-auto h-3.5 w-3.5 shrink-0 animate-spin", clase)} /> : null;
 
   const abiertoPorRuta = menuItems.find((i) => i.children && pathname.startsWith(i.href))?.title ?? "";
   const abierto = openItem ?? abiertoPorRuta;
@@ -140,6 +146,7 @@ export function NavMenu({ onNavigate }: NavMenuProps) {
                                 )}
                               />
                               <span className="leading-tight">{sub.title}</span>
+                              {girando(sub.href, "text-blue-600")}
                               {subActivo && <span className="ml-auto h-1.5 w-1.5 shrink-0 rounded-full bg-blue-600" />}
                             </Link>
                           );
@@ -208,6 +215,7 @@ export function NavMenu({ onNavigate }: NavMenuProps) {
                     <item.icon className="h-[18px] w-[18px]" />
                   </span>
                   <span className="relative z-[1] flex-1 truncate">{item.title}</span>
+                  {girando(item.href, "relative z-[1]")}
                 </Link>
               )}
 
@@ -249,6 +257,7 @@ export function NavMenu({ onNavigate }: NavMenuProps) {
                             >
                               <nieto.icon className="h-4 w-4 shrink-0" />
                               <span>{nieto.title}</span>
+                              {girando(nieto.href, "text-blue-600")}
                             </Link>
                           ))}
                         </div>
@@ -264,6 +273,7 @@ export function NavMenu({ onNavigate }: NavMenuProps) {
                     >
                       <sub.icon className="h-4 w-4 shrink-0" />
                       <span>{sub.title}</span>
+                      {girando(sub.href, "text-blue-600")}
                     </Link>
                   ))}
                 </div>

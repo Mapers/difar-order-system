@@ -14,6 +14,7 @@ import { GuardaMenu } from "@/components/auth/GuardaMenu"
 import { AvisoVersionNueva } from "@/components/auth/AvisoVersionNueva"
 import { GuiaProvider } from "@/components/contabilidad/guia/GuiaProvider"
 import { FondoLogin } from "@/components/auth/FondoLogin"
+import { IndicadorNavegacion } from "@/components/layout/IndicadorNavegacion"
 
 function DashboardContent({ children }: { children: React.ReactNode }) {
     const { isAuthenticated, loading } = useAuth()
@@ -34,7 +35,11 @@ function DashboardContent({ children }: { children: React.ReactNode }) {
             <MobileNav />
             <div className={`min-w-0 flex-1 transition-all duration-300 ${collapsed ? "md:pl-20" : "md:pl-72"}`}>
                 <TopBar />
-                <div className="p-4 pt-20 md:p-8 md:pt-8"><GuardaMenu>{children}</GuardaMenu></div>
+                <div className="relative p-4 pt-20 md:p-8 md:pt-8">
+                    <GuardaMenu>{children}</GuardaMenu>
+                    {/* Mientras llega la vista tocada en el menú: barra arriba y aviso sobre el contenido. */}
+                    <IndicadorNavegacion />
+                </div>
             </div>
             <NotificationArrivalModal />
             <AvisoEstadoSunat />
