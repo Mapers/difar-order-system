@@ -153,6 +153,10 @@ export default function ModalBuscarAmortizacion({ open, onClose, onSelectEditar,
         }
     }
 
+    // Anticipos de clientes (cuenta 122): el sobrante de un depósito queda como 13 OP y su uso posterior va con tipo 997.
+    const esAnticipo  = (r: any) => r.TipoDoc === '13' && r.SerieDoc === 'OP'
+    const usaAnticipo = (r: any) => r.Tipo_Amort === '997' && /anticipo/i.test(String(r.Observaciones ?? ''))
+
     const filasDePlanilla = revertTarget
         ? data.filter(r => r.NroPlanilla === revertTarget.NroPlanilla)
         : []
@@ -273,8 +277,17 @@ export default function ModalBuscarAmortizacion({ open, onClose, onSelectEditar,
 
                                                         <div className="mb-2.5 mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-muted-foreground">
                                                             <span className="inline-flex items-center gap-1.5">
-                                                                <span className="rounded-full bg-blue-100 px-2 py-0.5 text-[10px] font-semibold text-blue-700 dark:bg-blue-500/20 dark:text-blue-200">{r.DescTipoDoc || r.TipoDoc}</span>
+                                                                {esAnticipo(r) ? (
+                                                                    <span title="Sobrante de un depósito del cliente: saldo a favor (cuenta 122 Anticipos de clientes)"
+                                                                          className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-semibold text-emerald-800 dark:bg-emerald-500/20 dark:text-emerald-200">Anticipo · cta 122</span>
+                                                                ) : (
+                                                                    <span className="rounded-full bg-blue-100 px-2 py-0.5 text-[10px] font-semibold text-blue-700 dark:bg-blue-500/20 dark:text-blue-200">{r.DescTipoDoc || r.TipoDoc}</span>
+                                                                )}
                                                                 <span className="font-mono font-semibold text-foreground">{r.SerieDoc}-{r.NumeroDoc}</span>
+                                                                {usaAnticipo(r) && (
+                                                                    <span title="Pagado con el saldo a favor del cliente: Cargo 122 / Abono 12, sin pasar por el banco"
+                                                                          className="rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-700 ring-1 ring-emerald-200 dark:bg-emerald-500/10 dark:text-emerald-300 dark:ring-emerald-500/30">Con saldo a favor</span>
+                                                                )}
                                                             </span>
                                                             <span className="inline-flex items-center gap-1"><CalendarDays className="h-3 w-3" /> {fmtFecha(r.Fecha_Mvto)}</span>
                                                             <span className="inline-flex items-center gap-1"><UserRound className="h-3 w-3" /> {vendedor(r)}</span>

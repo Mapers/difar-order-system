@@ -22,6 +22,7 @@ import {
 import { fmtFecha, fmtHora, fmtMoney, totalDocumentos } from "@/lib/planilla.helper"
 import MiniTabla from "@/components/contabilidad/planilla-cobranza/Minitabla"
 import { ExportarPlanillaFormato } from "@/components/contabilidad/planilla-cobranza/ExportarPlanillaFormato"
+import DepositosPlanilla from "@/components/contabilidad/planilla-cobranza/DepositosPlanilla"
 
 interface Props {
     planilla:         PlanillaCabecera
@@ -266,6 +267,10 @@ export default function DetalleAdmin({
                         bancos={bancos}
                         mostrarTotales={false}
                     />
+                )}
+
+                {!loadingDet && (
+                    <DepositosPlanilla idPlanilla={planilla.id_planilla} detalle={detalle} recargar={aceptadosCaja} />
                 )}
 
                 <div className="hidden lg:grid grid-cols-3 gap-3">

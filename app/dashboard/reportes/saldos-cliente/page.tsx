@@ -41,6 +41,19 @@ const EtiquetaSinEfecto = () => (
     </span>
 )
 
+/** Anticipo de cliente (cuenta 122): documento 13 OP <operación> con saldo negativo, lo que DIFAR le debe. */
+const EtiquetaAnticipo = () => (
+    <span title="Saldo a favor del cliente (cuenta 122 Anticipos de clientes): se descuenta al usarlo en otra factura"
+          className="ml-1.5 inline-flex items-center rounded border border-emerald-300 bg-emerald-50 px-1.5 py-px font-sans text-[10px] font-bold uppercase tracking-wide text-emerald-800 dark:border-emerald-800 dark:bg-emerald-950 dark:text-emerald-300">
+        Anticipo · 122
+    </span>
+)
+
+/** Nro de documento: un anticipo no tiene comprobante (PDF), solo el número de operación. */
+const NumeroDocumento = ({ doc }: { doc: any }) => doc.EsAnticipo
+    ? <span>{doc.SerieDoc}-{doc.NumeroDoc}</span>
+    : <DocumentoPdfLink numeroComprobante={doc.SerieDoc && doc.NumeroDoc ? `${doc.SerieDoc}-${doc.NumeroDoc}` : null} existeComprobante={!!doc.existeComprobante} />
+
 const fmtSoles = (v: number) =>
     `S/ ${v.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
 
@@ -182,6 +195,8 @@ export default function SaldoCobrarClientePage() {
                     let newTotalDolares = 0;
                     let newSinEfectoSoles = 0;
                     let newSinEfectoDolares = 0;
+                    let newAnticiposSoles = 0;
+                    let newAnticiposDolares = 0;
 
                     const filteredClientes = reportData.Clientes.map((cli: any) => {
                         const filteredVends = cli.vendedores.filter((v: any) => {
@@ -198,9 +213,11 @@ export default function SaldoCobrarClientePage() {
                                 if (doc.Tipo_Moneda === 'NSO' || doc.Moneda === 'S/.') {
                                     newTotalSoles += saldo;
                                     if (doc.SinEfectoTributario) newSinEfectoSoles += saldo;
+                                    if (doc.EsAnticipo) newAnticiposSoles += saldo;
                                 } else {
                                     newTotalDolares += saldo;
                                     if (doc.SinEfectoTributario) newSinEfectoDolares += saldo;
+                                    if (doc.EsAnticipo) newAnticiposDolares += saldo;
                                 }
                             });
                         });
@@ -213,6 +230,8 @@ export default function SaldoCobrarClientePage() {
                         TotalDolares: newTotalDolares,
                         TotalSinEfectoSoles: newSinEfectoSoles,
                         TotalSinEfectoDolares: newSinEfectoDolares,
+                        TotalAnticiposSoles: newAnticiposSoles,
+                        TotalAnticiposDolares: newAnticiposDolares,
                     };
                 }
             }
@@ -311,8 +330,8 @@ export default function SaldoCobrarClientePage() {
                 )}
             </div>
             <div className="flex items-baseline justify-between gap-3 md:block md:text-right">
-                <p className="text-[10px] uppercase tracking-wider text-muted-foreground">Saldo cliente</p>
-                <p className="text-sm font-extrabold text-blue-700 dark:text-blue-400">
+                <p className="text-[10px] uppercase tracking-wider text-muted-foreground">{soles < 0 ? 'Saldo a favor del cliente' : 'Saldo cliente'}</p>
+                <p className={cn("text-sm font-extrabold", soles < 0 ? "text-emerald-700 dark:text-emerald-400" : "text-blue-700 dark:text-blue-400")}>
                     S/ {formatMoney(soles)}
                     {dolares > 0 && <span className="ml-2 text-green-700 dark:text-green-400">US$ {formatMoney(dolares)}</span>}
                 </p>
@@ -341,21 +360,24 @@ export default function SaldoCobrarClientePage() {
                     {documentos.map((doc: any, dIdx: number) => {
                         const isSoles = esSoles(doc);
                         return (
-                            <tr key={dIdx} className={cn("hover:bg-muted transition-colors", doc.SinEfectoTributario && "bg-amber-50/60 dark:bg-amber-950/20")}>
+                            <tr key={dIdx} className={cn("hover:bg-muted transition-colors", doc.SinEfectoTributario && "bg-amber-50/60 dark:bg-amber-950/20", doc.EsAnticipo && "bg-emerald-50/60 dark:bg-emerald-950/20")}>
                                 <td className="px-3 py-2 whitespace-nowrap">{formatDateToDDMMYYYY(doc.Fecha_Emision)}</td>
-                                <td className="px-3 py-2 whitespace-nowrap text-red-600 font-medium">{formatDateToDDMMYYYY(doc.Fecha_Vcto)}</td>
-                                <td className="px-3 py-2 font-medium">{doc.TipoDocumento}</td>
+                                <td className={cn("px-3 py-2 whitespace-nowrap font-medium", doc.EsAnticipo ? "text-muted-foreground" : "text-red-600")}>
+                                    {doc.EsAnticipo ? '—' : formatDateToDDMMYYYY(doc.Fecha_Vcto)}
+                                </td>
+                                <td className="px-3 py-2 font-medium">{doc.EsAnticipo ? 'Anticipo' : doc.TipoDocumento}</td>
                                 <td className="px-3 py-2 font-mono font-semibold">
-                                    <DocumentoPdfLink numeroComprobante={doc.SerieDoc && doc.NumeroDoc ? `${doc.SerieDoc}-${doc.NumeroDoc}` : null} existeComprobante={!!doc.existeComprobante} />
+                                    <NumeroDocumento doc={doc} />
                                     {doc.SinEfectoTributario && <EtiquetaSinEfecto />}
+                                    {doc.EsAnticipo && <EtiquetaAnticipo />}
                                 </td>
                                 <td className="px-3 py-2 text-center font-bold">{doc.Moneda}</td>
                                 <td className="px-3 py-2 text-right">{formatMoney(doc.SumaProvision)}</td>
                                 <td className="px-3 py-2 text-right">{formatMoney(doc.SumaAmortizacion)}</td>
-                                <td className="px-3 py-2 text-right font-bold text-blue-700">
+                                <td className={cn("px-3 py-2 text-right font-bold", doc.EsAnticipo ? "text-emerald-700" : "text-blue-700")}>
                                     {isSoles ? formatMoney(doc.Saldo) : '-'}
                                 </td>
-                                <td className="px-3 py-2 text-right font-bold text-green-700">
+                                <td className={cn("px-3 py-2 text-right font-bold", doc.EsAnticipo ? "text-emerald-700" : "text-green-700")}>
                                     {!isSoles ? formatMoney(doc.Saldo) : '-'}
                                 </td>
                             </tr>
@@ -372,23 +394,24 @@ export default function SaldoCobrarClientePage() {
                         <div key={dIdx} className="rounded-lg border border-border bg-muted/30 p-3 flex flex-col gap-2.5">
                             <div className="flex justify-between items-start gap-2">
                                 <div className="min-w-0">
-                                    <span className="text-[10px] uppercase font-bold text-muted-foreground">{doc.TipoDocumento}</span>
+                                    <span className="text-[10px] uppercase font-bold text-muted-foreground">{doc.EsAnticipo ? 'Anticipo' : doc.TipoDocumento}</span>
                                     {doc.SinEfectoTributario && <EtiquetaSinEfecto />}
+                                    {doc.EsAnticipo && <EtiquetaAnticipo />}
                                     <p className="font-mono font-bold text-sm text-foreground">
-                                        <DocumentoPdfLink numeroComprobante={doc.SerieDoc && doc.NumeroDoc ? `${doc.SerieDoc}-${doc.NumeroDoc}` : null} existeComprobante={!!doc.existeComprobante} />
+                                        <NumeroDocumento doc={doc} />
                                     </p>
                                 </div>
                                 <Badge variant="outline" className="font-bold">{doc.Moneda}</Badge>
                             </div>
                             <div className="grid grid-cols-2 gap-2 text-xs">
                                 <div><span className="text-muted-foreground">Emisión:</span><p className="font-medium text-foreground">{formatDateToDDMMYYYY(doc.Fecha_Emision)}</p></div>
-                                <div><span className="text-muted-foreground">Vcto:</span><p className="font-medium text-red-600">{formatDateToDDMMYYYY(doc.Fecha_Vcto)}</p></div>
+                                <div><span className="text-muted-foreground">Vcto:</span><p className={cn("font-medium", doc.EsAnticipo ? "text-muted-foreground" : "text-red-600")}>{doc.EsAnticipo ? '—' : formatDateToDDMMYYYY(doc.Fecha_Vcto)}</p></div>
                                 <div><span className="text-muted-foreground">Prov:</span><p className="font-medium">{formatMoney(doc.SumaProvision)}</p></div>
                                 <div><span className="text-muted-foreground">Amort:</span><p className="font-medium">{formatMoney(doc.SumaAmortizacion)}</p></div>
                             </div>
                             <div className="flex justify-between items-center pt-2 border-t border-border">
                                 <span className="text-xs font-bold uppercase text-muted-foreground">Saldo</span>
-                                <span className={cn("text-base font-bold", isSoles ? "text-blue-700" : "text-green-700")}>
+                                <span className={cn("text-base font-bold", doc.EsAnticipo ? "text-emerald-700" : isSoles ? "text-blue-700" : "text-green-700")}>
                                     {doc.Moneda} {formatMoney(doc.Saldo)}
                                 </span>
                             </div>
@@ -694,6 +717,15 @@ export default function SaldoCobrarClientePage() {
                                     Incluye documentos <b>sin efecto tributario</b> (Hoja en Blanco, no van a SUNAT):
                                     S/ {formatMoney(Number(data.TotalSinEfectoSoles) || 0)}
                                     {Number(data.TotalSinEfectoDolares) ? ` · US$ ${formatMoney(Number(data.TotalSinEfectoDolares))}` : ''}
+                                </p>
+                            ) : null}
+                            {(Number(data.TotalAnticiposSoles) || Number(data.TotalAnticiposDolares)) ? (
+                                <p className="text-right text-xs text-emerald-800 dark:text-emerald-300">
+                                    El total ya descuenta los <b>anticipos de clientes</b> (cuenta 122, saldo a favor):
+                                    S/ {formatMoney(Number(data.TotalAnticiposSoles) || 0)}
+                                    {Number(data.TotalAnticiposDolares) ? ` · US$ ${formatMoney(Number(data.TotalAnticiposDolares))}` : ''}
+                                    {' '}— por cobrar sin anticipos: S/ {formatMoney((Number(data.TotalSoles) || 0) - (Number(data.TotalAnticiposSoles) || 0))}
+                                    {Number(data.TotalAnticiposDolares) ? ` · US$ ${formatMoney((Number(data.TotalDolares) || 0) - Number(data.TotalAnticiposDolares))}` : ''}
                                 </p>
                             ) : null}
                         </div>
