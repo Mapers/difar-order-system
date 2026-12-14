@@ -77,16 +77,19 @@ export function VoucherCuentaModal({ abierto, cobros, ctasBanco, lecturas, carga
         return [...mapa.values()]
     }, [cobros, lecturas])
 
-    // Cuenta elegida por grupo (arranca con la sugerida por la IA).
+    // Cuenta elegida por grupo: arranca con la registrada desde la app (o la sugerida por la IA) y el usuario la
+    // corrige. Se inicia recien cuando llegan las lecturas (antes quedaba vacia: se fijaba "" al abrir, mientras
+    // cargaba, y ya no tomaba la cuenta que llegaba despues). Al cerrar se olvida, para la proxima apertura.
     const [sel, setSel] = useState<Record<string, string>>({})
     useEffect(() => {
-        if (!abierto) return
+        if (!abierto) { setSel({}); return }
+        if (cargando) return
         setSel(prev => {
             const sig: Record<string, string> = {}
             for (const g of grupos) sig[g.clave] = prev[g.clave] ?? (g.sugerida != null ? String(g.sugerida) : '')
             return sig
         })
-    }, [abierto, grupos])
+    }, [abierto, cargando, grupos])
 
     const total = cobros.reduce((s, r) => s + Number(r.importe_cobrado), 0)
     const gruposBanco = grupos.filter(g => g.esBanco)
