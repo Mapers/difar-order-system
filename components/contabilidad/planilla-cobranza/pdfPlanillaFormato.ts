@@ -2,7 +2,6 @@ import { PDFDocument, PDFFont, PDFPage, StandardFonts, rgb, RGB } from 'pdf-lib'
 import { cargarLogoPdf, sanitizarPdf, truncarPdf } from '@/components/reporte/pdfCabecera'
 import { crearPdfReporte, hexARgb, aclarar, OpcionesPdfReporte } from '@/components/reporte/pdfOpciones'
 import { CatalogosBanco, PlanillaCabecera, PlanillaDetalle, TipoComprobante } from '@/app/types/planilla-types'
-import { totalDocumentos } from '@/lib/planilla.helper'
 import { ConciliacionPlanilla, VoucherConciliado } from '@/lib/conciliacionPlanilla'
 
 /**
@@ -19,13 +18,13 @@ const W      = PAGE_W - M * 2
 
 const COLS: { h: string; w: number; align: 'left' | 'center' | 'right' }[] = [
     { h: 'CÓDIGO',      w: 70,  align: 'left'   },
-    { h: 'NOMBRE',      w: 210, align: 'left'   },
+    { h: 'NOMBRE',      w: 202, align: 'left'   },
     { h: 'T/D',         w: 26,  align: 'center' },
     { h: 'SERIE',       w: 38,  align: 'center' },
     { h: 'N° DOC.',     w: 52,  align: 'center' },
-    { h: 'IMPORTE',     w: 60,  align: 'right'  },
+    { h: 'IMPORTE COBRADO',    w: 64,  align: 'right'  },
     { h: 'RECIBO N°',   w: 56,  align: 'center' },
-    { h: 'IMPORT. CBZA',w: 62,  align: 'right'  },
+    { h: 'IMPORTE DEPOSITADO', w: 66,  align: 'right'  },
     { h: 'C/B',         w: 28,  align: 'center' },
     { h: 'FEC. DEP.',   w: 54,  align: 'center' },
     { h: 'N° OP',       w: 74,  align: 'center' },
@@ -33,8 +32,12 @@ const COLS: { h: string; w: number; align: 'left' | 'center' | 'right' }[] = [
 ]
 // Grupos de la fila superior del encabezado: [título, cantidad de columnas]
 const GRUPOS: [string, number][] = [['CLIENTE', 2], ['DOCUMENTO', 4], ['LIQUIDACIÓN DE COBRANZA', 6]]
+/** Columnas del depósito (importe, C/B, fecha, N° OP): una sola celda para todos los documentos del mismo voucher. */
+const COLS_DEPOSITO = [7, 8, 9, 10]
 
-const FILA_H        = 16
+const FILA_H        = 15
+const ESPACIO_PIE   = 8    // aire entre la tabla y los totales
+const LEY_H         = 11   // alto de cada renglón de las leyendas
 const FILAS_MINIMAS = 18   // la planilla impresa siempre muestra renglones vacíos para completar
 const NEGRO  = rgb(0.1, 0.1, 0.1)
 const LINEA  = rgb(0.35, 0.35, 0.35)
@@ -105,6 +108,53 @@ export interface AnexosPlanilla {
     recibos:  Record<string, string>
 }
 
+/** Fuentes del PDF: Roboto, la misma de los PDF de la app; si no carga, Helvetica. */
+async function cargarFuentes(pdf: PDFDocument): Promise<Fuentes> {
+    try {
+        const leer = (url: string) => fetch(url).then(r => { if (!r.ok) throw new Error(url); return r.arrayBuffer() })
+        const [{ default: fontkit }, normal, negrita] = await Promise.all([
+            import('@pdf-lib/fontkit'), leer('/fonts/Roboto-Regular.ttf'), leer('/fonts/Roboto-Bold.ttf'),
+        ])
+        pdf.registerFontkit(fontkit)
+        return { normal: await pdf.embedFont(normal), negrita: await pdf.embedFont(negrita) }
+    } catch (e) {
+        console.warn('PDF planilla: sin Roboto, se usa Helvetica', e)
+        return { normal: await pdf.embedFont(StandardFonts.Helvetica), negrita: await pdf.embedFont(StandardFonts.HelveticaBold) }
+    }
+}
+
+/** Depósito que respalda un registro, para combinar sus celdas en la tabla. */
+interface DepositoFila {
+    clave:     string
+    importe:   number | null
+    cod_banco: string | null
+    fecha:     string | null
+    operacion: string | null
+    nota:      string          // segunda línea pequeña: anticipo, saldo a favor, sin aplicar
+}
+
+function depositosPorRegistro(detalle: PlanillaDetalle[], c?: ConciliacionPlanilla): Map<number, DepositoFila> {
+    const mapa = new Map<number, DepositoFila>()
+    const agregar = (v: VoucherConciliado, ajeno: boolean) => {
+        const nota = ajeno ? 'saldo a favor'
+            : v.excedente > 0.004 ? `${v.estado === 'diferencia_vendedor' ? 'sin aplicar' : 'anticipo'} ${monto(v.excedente)}` : ''
+        for (const l of v.lineas) {
+            if (mapa.has(l.id_detalle)) continue
+            mapa.set(l.id_detalle, { clave: `dep-${v.id_deposito}`, importe: ajeno ? null : v.importe, cod_banco: v.cod_banco,
+                                     fecha: v.fecha, operacion: v.numero_operacion, nota })
+        }
+    }
+    c?.vouchers.forEach(v => agregar(v, false))
+    c?.saldosFavorUsados.forEach(v => agregar(v, true))
+    // Sin depósito registrado (efectivo o planilla anterior al registro de depósitos): cada registro va solo.
+    for (const r of detalle) {
+        if (mapa.has(r.id_detalle)) continue
+        mapa.set(r.id_detalle, { clave: `reg-${r.id_detalle}`, importe: c ? null : (Number(r.importe_cobrado) || null),
+                                 cod_banco: r.cod_banco ?? null, fecha: r.fecha_deposito ?? null, operacion: r.numero_operacion ?? null, nota: '' })
+    }
+    return mapa
+}
+
 export async function construirPdfPlanilla(
     planilla: PlanillaCabecera,
     detalle: PlanillaDetalle[],
@@ -115,26 +165,36 @@ export async function construirPdfPlanilla(
     conciliacion?: ConciliacionPlanilla,
 ): Promise<Uint8Array> {
     const pdf = await crearPdfReporte(op.tamanoLetra)
-    const fuentes: Fuentes = {
-        normal:  await pdf.embedFont(StandardFonts.Helvetica),
-        negrita: await pdf.embedFont(StandardFonts.HelveticaBold),
-    }
+    const fuentes = await cargarFuentes(pdf)
     const logo  = await cargarLogoPdf(pdf)
     const acento = hexARgb(op.color)
     const suave  = aclarar(acento, 0.88)
 
     const impresoEn = fechaHora(new Date().toISOString())
-    const totalDocs = totalDocumentos(detalle)
     const totalCbza = detalle.reduce((s, r) => s + (Number(r.importe_cobrado) || 0), 0)
+    const deps = depositosPorRegistro(detalle, conciliacion)
+    // Los documentos de un mismo depósito van seguidos, en el orden en que se registraron.
+    const primero = new Map<string, number>()
+    detalle.forEach((r, i) => { const k = deps.get(r.id_detalle)!.clave; if (!primero.has(k)) primero.set(k, i) })
+    const ordenados = detalle.map((r, i) => ({ r, i, k: deps.get(r.id_detalle)!.clave }))
+        .sort((a, b) => primero.get(a.k)! - primero.get(b.k)! || a.i - b.i).map(x => x.r)
+    const totalDep = conciliacion?.vouchers.length ? conciliacion.totales.depositado
+        : [...new Map([...deps.values()].map(d => [d.clave, d.importe ?? 0])).values()].reduce((s, v) => s + v, 0)
 
     // Filas por página: la última deja espacio para totales, observaciones y leyendas.
-    const FILAS_PAGINA = 22
-    const FILAS_ULTIMA = FILAS_MINIMAS
+    // Cuántas filas caben, según el espacio real: la cabecera ocupa hasta el inicio de la tabla y la última página
+    // además lleva el pie (totales 32 + leyenda más alta de 6 renglones 84). Así el pie nunca pasa a otra hoja.
+    const Y_FILAS = PAGE_H - M - 124                      // borde superior del primer renglón
+    const ALTO_PIE = ESPACIO_PIE + 36 + 12 + 6 * LEY_H
+    const FILAS_PAGINA = Math.floor((Y_FILAS - M) / FILA_H)
+    const FILAS_ULTIMA = Math.floor((Y_FILAS - M - ALTO_PIE) / FILA_H)
     const paginas: PlanillaDetalle[][] = []
-    let resto = [...detalle]
+    let resto = [...ordenados]
     while (resto.length > FILAS_ULTIMA) {
-        paginas.push(resto.slice(0, FILAS_PAGINA))
-        resto = resto.slice(FILAS_PAGINA)
+        // Deja al menos una fila para la última página, que lleva el pie.
+        const n = Math.min(FILAS_PAGINA, resto.length - 1)
+        paginas.push(resto.slice(0, n))
+        resto = resto.slice(n)
     }
     paginas.push(resto)
 
@@ -149,7 +209,7 @@ export async function construirPdfPlanilla(
             page.drawImage(logo, { x: M, y: y - h, width: w, height: h })
         }
         page.drawText('DISTRIBUIDORA E IMPORTADORA FARMACEUTICA S.A.C.', { x: M, y: y - 48, size: 7.5, font: fuentes.negrita, color: acento })
-        page.drawText('RUC 20481321892', { x: M, y: y - 58, size: 6.5, font: fuentes.normal, color: NEGRO })
+        page.drawText('RUC 20481321892  ·  Jr. M. Villavicencio 783  ·  Telf. 043-706762  ·  Chimbote', { x: M, y: y - 58, size: 6.5, font: fuentes.normal, color: NEGRO })
 
         const titulo = sanitizarPdf(op.titulo || 'PLANILLA DE COBRANZA').toUpperCase()
         const tw = fuentes.negrita.widthOfTextAtSize(titulo, 18)
@@ -188,7 +248,7 @@ export async function construirPdfPlanilla(
 
         // ── Tabla: fondo de encabezados, grilla fina y marco redondeado ─────
         y -= 10
-        const renglones = Math.max(filas.length, ultima ? FILAS_ULTIMA : FILAS_PAGINA)
+        const renglones = ultima ? Math.max(filas.length, Math.min(FILAS_MINIMAS, FILAS_ULTIMA)) : FILAS_PAGINA
         const yTop = y
         const yCols = yTop - 14
         const yFilas = yCols - 16
@@ -212,7 +272,27 @@ export async function construirPdfPlanilla(
             ic += n
         }
         // Títulos de columna
-        COLS.forEach((c, ci) => texto(page, fuentes.negrita, c.h, bordes[ci], yFilas + 5, c.w, 6.5, 'center', acento))
+        COLS.forEach((c, ci) => {
+            const corte = c.h.indexOf(' ')
+            if (corte > 0 && fuentes.negrita.widthOfTextAtSize(c.h, 6.5) > c.w - 4) {
+                texto(page, fuentes.negrita, c.h.slice(0, corte), bordes[ci], yFilas + 9, c.w, 5.8, 'center', acento)
+                texto(page, fuentes.negrita, c.h.slice(corte + 1), bordes[ci], yFilas + 2.5, c.w, 5.8, 'center', acento)
+            } else texto(page, fuentes.negrita, c.h, bordes[ci], yFilas + 5, c.w, 6.5, 'center', acento)
+        })
+
+        // Bloques de documentos seguidos con el mismo depósito: sus celdas de depósito se combinan.
+        const bloques: { desde: number; hasta: number; d: DepositoFila }[] = []
+        filas.forEach((r, i) => {
+            const d = deps.get(r.id_detalle)!
+            const b = bloques[bloques.length - 1]
+            if (b && b.d.clave === d.clave) b.hasta = i
+            else bloques.push({ desde: i, hasta: i, d })
+        })
+        const yFila = (i: number) => yFilas - (i + 1) * FILA_H
+        const x0Dep = bordes[COLS_DEPOSITO[0]], x1Dep = bordes[COLS_DEPOSITO[COLS_DEPOSITO.length - 1] + 1]
+        // Fondo uniforme en la celda combinada, del mismo tono suave de la cebra, para que se lea como una sola.
+        for (const b of bloques) if (b.hasta > b.desde)
+            page.drawRectangle({ x: x0Dep, y: yFila(b.hasta), width: x1Dep - x0Dep, height: (b.hasta - b.desde + 1) * FILA_H, color: aclarar(acento, 0.965) })
 
         // Grilla: verticales internas (más marcadas entre grupos) y horizontales entre filas
         const inicioGrupo = new Set([2, 6])
@@ -220,22 +300,39 @@ export async function construirPdfPlanilla(
             linea(page, bordes[ci], yCols, bordes[ci], yFin, inicioGrupo.has(ci) ? LINEA : GRILLA, inicioGrupo.has(ci) ? 0.7 : 0.5)
         }
         linea(page, M, yFilas, M + W, yFilas, LINEA, 0.7)
-        for (let i = 1; i < renglones; i++) linea(page, M, yFilas - i * FILA_H, M + W, yFilas - i * FILA_H)
+        const dentro = new Set<number>()   // renglones cuya línea inferior queda dentro de un depósito
+        for (const b of bloques) for (let i = b.desde; i < b.hasta; i++) dentro.add(i)
+        for (let i = 1; i < renglones; i++) {
+            const yy = yFilas - i * FILA_H
+            if (dentro.has(i - 1)) { linea(page, M, yy, x0Dep, yy); linea(page, x1Dep, yy, M + W, yy) }
+            else linea(page, M, yy, M + W, yy)
+        }
 
         filas.forEach((r, i) => {
             const valores = [
                 r.codigo_cliente ?? '', r.nombre_cliente ?? '', r.tipo_documento ?? '', r.serie ?? '',
-                r.numero_doc ?? '', monto(r.importe), r.numero_recibo ?? '', monto(r.importe_cobrado),
-                r.cod_banco ?? '', fechaCorta(r.fecha_deposito), r.numero_operacion ?? '', r.numero_cheque ?? '',
+                r.numero_doc ?? '', monto(r.importe_cobrado), r.numero_recibo ?? '', '', '', '', '', r.numero_cheque ?? '',
             ]
             const yt = yFilas - (i + 1) * FILA_H + 5
             COLS.forEach((c, ci) => { if (valores[ci]) texto(page, fuentes.normal, valores[ci], bordes[ci], yt, c.w, 7.5, c.align) })
         })
+        for (const b of bloques) {
+            const d = b.d
+            const yc = yFila(b.hasta) + (b.hasta - b.desde + 1) * FILA_H / 2   // centro vertical del bloque
+            const yt = d.nota ? yc + 0.5 : yc - 2.7
+            const importe = d.importe !== null ? monto(d.importe) : ''
+            if (importe) texto(page, b.hasta > b.desde ? fuentes.negrita : fuentes.normal, importe, bordes[7], yt, COLS[7].w, 7.5, 'center')
+            if (d.nota) texto(page, fuentes.normal, d.nota, bordes[7], yc - 6.3, COLS[7].w, 5.3, 'center', d.nota.startsWith('sin aplicar') ? ROJO : LINEA)
+            if (d.cod_banco) texto(page, fuentes.normal, d.cod_banco, bordes[8], yc - 2.7, COLS[8].w, 7.5, 'center')
+            if (d.fecha) texto(page, fuentes.normal, fechaCorta(d.fecha), bordes[9], yc - 2.7, COLS[9].w, 7.5, 'center')
+            if (d.operacion) texto(page, fuentes.normal, d.operacion, bordes[10], yc - 2.7, COLS[10].w, 7.5, 'center')
+        }
 
         redondeado(page, M, yFin, W, yTop - yFin, { borde: LINEA, grosor: 0.9 })
         y = yFin
 
         if (!ultima) return
+        y -= ESPACIO_PIE
 
         // ── Totales ─────────────────────────────────────────────────────────
         const xCol = (i: number) => M + COLS.slice(0, i).reduce((s, c) => s + c.w, 0)
@@ -247,8 +344,8 @@ export async function construirPdfPlanilla(
             redondeado(page, xv, y - 21, COLS[ic].w, 18, { radios: [4, 4, 4, 4], borde: acento, fondo: aclarar(acento, 0.94), grosor: 0.9 })
             texto(page, fuentes.negrita, monto(valor) || '0.00', xv, y - 14, COLS[ic].w, 8.5, 'right')
         }
-        totalCaja('TOTAL', 'DOCUMENTOS', totalDocs, 5, 60)
-        totalCaja('TOTAL', 'COBRADOS', totalCbza, 7, COLS[6].w)
+        totalCaja('TOTAL', 'COBRADO', totalCbza, 5, 60)
+        totalCaja('TOTAL', 'DEPOSITADO', totalDep, 7, COLS[6].w)
         // Cuadre con el banco: lo depositado en los vouchers = lo aplicado a facturas + anticipos de clientes.
         if (conciliacion && conciliacion.vouchers.length) {
             const t = conciliacion.totales
@@ -258,7 +355,7 @@ export async function construirPdfPlanilla(
             texto(page, fuentes.negrita, `TOTAL DEPOSITADO (VOUCHERS): S/ ${monto(t.depositado) || '0.00'}`, M, y - 10, 300, 8, 'left', acento)
             texto(page, fuentes.normal, `= ${partes.join(' + ')}`, M, y - 20, 300, 7, 'left', NEGRO)
         }
-        y -= 32
+        y -= 36
 
         // ── Observaciones ───────────────────────────────────────────────────
         const altoObs = 62
@@ -270,12 +367,15 @@ export async function construirPdfPlanilla(
         lineas.forEach((l, i) => page.drawText(l, { x: M + 5, y: y - 24 - i * 10, size: 8, font: fuentes.normal, color: NEGRO }))
 
         // ── Leyendas: tipo de documento y código de banco ───────────────────
-        const usados = new Set(detalle.map(r => r.cod_banco).filter(Boolean))
-        const principales = ['02', '11', '38']
-        const leyBancos = bancos
-            .filter(b => usados.has(b.CodigoEntidadFinanciera) || principales.includes(b.CodigoEntidadFinanciera))
-            .slice(0, 6)
-            .map(b => `${b.CodigoEntidadFinanciera} ${b.DescripcionEntidadFinanciera}`)
+        // Los bancos de DIFAR con nombre corto, como en la planilla impresa (Interbank es 38 en el catálogo, el código
+        // que usan Access y la cuenta 006). Otro banco solo aparece si algún registro lo usa.
+        const PRINCIPALES: [string, string][] = [['02', 'BCP'], ['38', 'INTERBANK'], ['11', 'BBVA']]
+        const usados = new Set([...detalle.map(r => r.cod_banco), ...[...deps.values()].map(d => d.cod_banco)].filter(Boolean) as string[])
+        const leyBancos = [
+            ...PRINCIPALES.map(([c, n]) => `${c} ${n}`),
+            ...bancos.filter(b => usados.has(b.CodigoEntidadFinanciera) && !PRINCIPALES.some(([c]) => c === b.CodigoEntidadFinanciera))
+                .slice(0, 3).map(b => `${b.CodigoEntidadFinanciera} ${b.DescripcionEntidadFinanciera}`),
+        ]
         const leyTipos = tipos.slice(0, 6).map(t => `${t.codigo} ${t.descripcion}`)
         leyenda(page, fuentes, 'TIPO DCMTO.', leyTipos, M + anchoObs + 16, y, 140, acento)
         leyenda(page, fuentes, 'CÓDIGO BCO.', leyBancos, M + anchoObs + 166, y, W - anchoObs - 166, acento)
@@ -513,12 +613,12 @@ async function anexarPorRegistro(pdf: PDFDocument, f: Fuentes, planilla: Planill
 }
 
 function leyenda(page: PDFPage, f: Fuentes, titulo: string, filas: string[], x: number, y: number, w: number, acento: RGB) {
-    const alto = 12 + filas.length * 12
+    const alto = 12 + filas.length * LEY_H
     redondeado(page, x, y - 12, w, 12, { radios: [R, R, 0, 0], fondo: acento })
     texto(page, f.negrita, titulo, x, y - 9, w, 7, 'center', rgb(1, 1, 1))
     filas.forEach((t, i) => {
-        if (i > 0) linea(page, x, y - 12 - i * 12, x + w, y - 12 - i * 12)
-        texto(page, f.normal, t, x, y - 21 - i * 12, w, 7, 'left')
+        if (i > 0) linea(page, x, y - 12 - i * LEY_H, x + w, y - 12 - i * LEY_H)
+        texto(page, f.normal, t, x, y - 20 - i * LEY_H, w, 7, 'left')
     })
     redondeado(page, x, y - alto, w, alto, { borde: LINEA })
 }
