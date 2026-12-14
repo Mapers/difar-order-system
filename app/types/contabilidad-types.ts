@@ -189,6 +189,8 @@ export interface CajaPlanillaPendiente {
     numero_recibo:       string | null
     cod_banco:           string | null
     desc_banco:          string | null
+    /** YAPE, PLIN, DEPOSITO, TRANSFERENCIA o EFECTIVO (planilla nueva); null si no se conoce. Solo descriptivo. */
+    medio_cobro?:        string | null
     fecha_deposito:      string | null
     numero_operacion:    string | null
     numero_cheque:       string | null
@@ -245,18 +247,22 @@ export interface CajaCtaBanco {
     Descripcion_Cta:   string
 }
 
-/** Lectura IA del voucher de un cobro: sus fotos y la cuenta de banco sugerida. */
+/** Voucher de un cobro: sus fotos, su medio de cobro y la cuenta de banco (registrada desde la app o leída con IA). */
 export interface CajaVoucherCuenta {
     id_detalle:    number
     rutas:         string[]
+    medio_cobro?:  string | null
     numero_cuenta: string | null
     cuenta_banco:  {
-        cod_bco:      string
-        id_cta_banco: number
-        cod_contable: string
-        descripcion:  string
-        entidad:      string
+        cod_bco:       string
+        id_cta_banco:  number
+        cod_contable?: string
+        descripcion:   string
+        entidad:       string
+        nro_cta?:      string
     } | null
+    /** REGISTRADA: la guardó la app al leer el voucher; IA: leída al abrir el modal; null: sin cuenta. */
+    fuente_cuenta?: 'REGISTRADA' | 'IA' | null
 }
 
 

@@ -136,7 +136,7 @@ export const CajaBancosService = {
         return res.data?.data?.data ?? []
     },
 
-    // Lee con IA la cuenta destino de los vouchers de los cobros elegidos (para el modal).
+    // Fotos, medio y cuenta destino de los vouchers de los cobros elegidos (registrada; IA solo si no la tiene).
     planillaVoucherCuenta: async (idDetalles: number[]): Promise<CajaVoucherCuenta[]> => {
         const res = await apiClient.post('/contabilidad/caja/planillas/voucher-cuenta', { id_detalles: idDetalles })
         return res.data?.data?.data ?? []

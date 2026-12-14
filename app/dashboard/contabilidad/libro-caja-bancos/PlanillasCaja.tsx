@@ -84,6 +84,10 @@ export function PlanillasCaja({ catalogos, usuario, onPendientes }: Props) {
     const [revertir, setRevertir]         = useState<CajaPlanillaHistorial | null>(null)
 
     const cajas = catalogos?.cajas ?? []
+    /** Medio de cobro como etiqueta descriptiva (solo billeteras y transferencias; el depósito ya se ve por el banco). */
+    const etiquetaMedio = (m?: string | null) =>
+        ({ YAPE: 'Yape', PLIN: 'Plin', TRANSFERENCIA: 'Transferencia' } as Record<string, string>)[String(m ?? '').toUpperCase()] ?? null
+
     const nombreTipoPago = (cod: string) => {
         const t = catalogos?.tiposPago.find(x => x.Cod_Tipo_Amort === cod)
         return t ? (t.Abreviatura || t.Descripcion) : cod
@@ -433,7 +437,14 @@ export function PlanillasCaja({ catalogos, usuario, onPendientes }: Props) {
                                                         {simbolo(r.moneda)} {money(r.importe_cobrado)}
                                                     </td>
                                                     <td className="px-2 py-2">
-                                                        <p className="font-semibold">{nombreTipoPago(r.tipo_pago)}</p>
+                                                        <p className="font-semibold">
+                                                            {nombreTipoPago(r.tipo_pago)}
+                                                            {etiquetaMedio(r.medio_cobro) && (
+                                                                <span className="ml-1.5 rounded bg-violet-100 px-1.5 py-0.5 text-[10px] font-semibold text-violet-700 dark:bg-violet-950 dark:text-violet-300">
+                                                                    {etiquetaMedio(r.medio_cobro)}
+                                                                </span>
+                                                            )}
+                                                        </p>
                                                         <p className="text-[10.5px] text-muted-foreground">
                                                             {[r.desc_banco,
                                                               r.numero_operacion && `Op. ${r.numero_operacion}`,

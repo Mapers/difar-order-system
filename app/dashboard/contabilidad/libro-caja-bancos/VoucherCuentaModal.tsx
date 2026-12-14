@@ -5,11 +5,19 @@ import {
     Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter,
 } from "@/components/ui/dialog"
 import { Button } from "@/components/ui/button"
-import { Loader2, Landmark, Sparkles, FileText, ImageOff } from "lucide-react"
+import { Loader2, Landmark, Sparkles, FileText, ImageOff, CheckCircle2 } from "lucide-react"
 import { CajaCtaBanco, CajaPlanillaPendiente, CajaVoucherCuenta } from "@/app/types/contabilidad-types"
 
 const money = (v: number | string) =>
     Number(v ?? 0).toLocaleString('es-PE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+
+/** Medio de cobro como etiqueta descriptiva (el depósito bancario ya se ve por el banco). */
+const etiquetaMedio = (m?: string | null) =>
+    ({ YAPE: 'Yape', PLIN: 'Plin', TRANSFERENCIA: 'Transferencia' } as Record<string, string>)[String(m ?? '').toUpperCase()] ?? null
+
+/** Cuenta tal como la registra contabilidad (con Corriente / Ahorro), su número y la cuenta contable. */
+const descripcionCuenta = (c: CajaCtaBanco) =>
+    [String(c.NombreBanco || c.Descripcion_Cta || '').replace(/\s+/g, ' ').trim(), c.Nro_Cta, c.Cod_Contab].filter(Boolean).join(' · ')
 
 /** Clave de agrupación: el depósito es por número de operación (un voucher paga varias facturas). */
 const claveOp = (r: CajaPlanillaPendiente) =>
@@ -23,7 +31,9 @@ interface GrupoDep {
     cobros:    CajaPlanillaPendiente[]
     total:     number
     rutas:     string[]
-    sugerida:  number | null   // cuenta contable que leyó la IA
+    sugerida:  number | null   // cuenta contable registrada desde la app o leída por la IA
+    fuente:    'REGISTRADA' | 'IA' | null
+    medio:     string | null   // YAPE / PLIN / DEPOSITO ... (descriptivo)
     esBanco:   boolean         // false = efectivo / sin depósito (no necesita cuenta)
 }
 
@@ -47,7 +57,8 @@ export function VoucherCuentaModal({ abierto, cobros, ctasBanco, lecturas, carga
                 mapa.set(clave, {
                     clave, operacion: r.numero_operacion || null, planilla: r.numero_planilla,
                     banco: r.desc_banco || null, cobros: [], total: 0, rutas: [],
-                    sugerida: null, esBanco: !!(r.cod_banco && String(r.cod_banco).trim()),
+                    sugerida: null, fuente: null, medio: r.medio_cobro ?? null,
+                    esBanco: !!(r.cod_banco && String(r.cod_banco).trim()),
                 })
             }
             const g = mapa.get(clave)!
@@ -56,7 +67,11 @@ export function VoucherCuentaModal({ abierto, cobros, ctasBanco, lecturas, carga
             const lec = lecturas[r.id_detalle]
             if (lec) {
                 for (const ru of (lec.rutas || [])) if (!g.rutas.includes(ru)) g.rutas.push(ru)
-                if (g.sugerida == null && lec.cuenta_banco?.id_cta_banco) g.sugerida = lec.cuenta_banco.id_cta_banco
+                if (g.sugerida == null && lec.cuenta_banco?.id_cta_banco) {
+                    g.sugerida = lec.cuenta_banco.id_cta_banco
+                    g.fuente = lec.fuente_cuenta ?? 'IA'
+                }
+                if (!g.medio && lec.medio_cobro) g.medio = lec.medio_cobro
             }
         }
         return [...mapa.values()]
@@ -95,14 +110,15 @@ export function VoucherCuentaModal({ abierto, cobros, ctasBanco, lecturas, carga
                     </DialogTitle>
                     <DialogDescription>
                         Confirma a qué cuenta de banco se depositó cada voucher. Al aceptar se genera la
-                        línea del voucher de caja (DEP. PLAN) con esa cuenta. La IA la lee del voucher; puedes corregirla.
+                        línea del voucher de caja (DEP. PLAN) con esa cuenta. Llega la registrada desde la app al
+                        leer el voucher (o la que lee la IA si no la tiene); puedes corregirla.
                     </DialogDescription>
                 </DialogHeader>
 
                 <div className="flex-1 overflow-y-auto px-5 py-4 space-y-4">
                     {cargando && (
                         <div className="flex items-center justify-center gap-2 py-8 text-muted-foreground">
-                            <Loader2 className="h-5 w-5 animate-spin" /> Leyendo los vouchers con IA...
+                            <Loader2 className="h-5 w-5 animate-spin" /> Cargando los vouchers...
                         </div>
                     )}
 
@@ -114,6 +130,11 @@ export function VoucherCuentaModal({ abierto, cobros, ctasBanco, lecturas, carga
                                     ? <span className="rounded bg-background px-1.5 py-0.5 text-[11px] text-muted-foreground border">Op. {g.operacion}</span>
                                     : <span className="rounded bg-background px-1.5 py-0.5 text-[11px] text-muted-foreground border">Sin operación</span>}
                                 {g.banco && <span className="text-[11px] text-muted-foreground">{g.banco}</span>}
+                                {etiquetaMedio(g.medio) && (
+                                    <span className="rounded bg-violet-100 px-1.5 py-0.5 text-[10px] font-semibold text-violet-700 dark:bg-violet-950 dark:text-violet-300">
+                                        {etiquetaMedio(g.medio)}
+                                    </span>
+                                )}
                                 <span className="ml-auto font-mono text-sm font-bold text-emerald-700 dark:text-emerald-400">S/ {money(g.total)}</span>
                             </div>
                             <p className="mt-0.5 text-[11px] text-muted-foreground">
@@ -158,14 +179,20 @@ export function VoucherCuentaModal({ abierto, cobros, ctasBanco, lecturas, carga
                                                 <option value="">Sin cuenta (no genera voucher)</option>
                                                 {ctasBanco.map(c => (
                                                     <option key={c.CtaContable} value={String(c.CtaContable)}>
-                                                        {c.Descripcion_Cta} · {c.Nro_Cta}
+                                                        {descripcionCuenta(c)}
                                                     </option>
                                                 ))}
                                             </select>
                                             {g.sugerida != null && String(g.sugerida) === sel[g.clave] && (
-                                                <p className="flex items-center gap-1 text-[11px] text-blue-600">
-                                                    <Sparkles className="h-3 w-3" /> Sugerida por la IA desde el voucher
-                                                </p>
+                                                g.fuente === 'REGISTRADA' ? (
+                                                    <p className="flex items-center gap-1 text-[11px] text-emerald-700 dark:text-emerald-400">
+                                                        <CheckCircle2 className="h-3 w-3" /> Registrada desde la app al leer el voucher
+                                                    </p>
+                                                ) : (
+                                                    <p className="flex items-center gap-1 text-[11px] text-blue-600">
+                                                        <Sparkles className="h-3 w-3" /> Sugerida por la IA desde el voucher
+                                                    </p>
+                                                )
                                             )}
                                         </>
                                     )}
