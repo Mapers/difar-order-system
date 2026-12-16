@@ -56,6 +56,7 @@ export default function ImportarComprasSirePage() {
         if (q) fs = fs.filter(f => `${f.razon_prov ?? ''} ${f.ruc_prov ?? ''} ${f.serie ?? ''} ${f.nro ?? ''}`.toLowerCase().includes(q))
         return fs
     }, [filas, filtro, busca])
+    const totalVistas = useMemo(() => vistas.reduce((s, f) => s + Number(f.total ?? 0), 0), [vistas])
 
     const tomarArchivo = async (f: File | undefined) => {
         if (!f) return
@@ -194,11 +195,25 @@ export default function ImportarComprasSirePage() {
                         </div>
                     </div>
 
-                    {/* Tabla */}
-                    <div className="overflow-x-auto rounded-2xl border bg-card shadow-sm">
+                    {/* Comprobantes · widget acotado con scroll interno */}
+                    <div className="group/widget relative overflow-hidden rounded-2xl border bg-card shadow-lg shadow-black/5 ring-1 ring-black/5 transition-shadow duration-300 hover:shadow-xl hover:shadow-blue-600/10 dark:ring-white/10">
+                        {/* acento superior degradado */}
+                        <div className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-blue-500/60 to-transparent" />
+                        {/* cabecera del widget */}
+                        <div className="flex flex-wrap items-center justify-between gap-2 border-b bg-gradient-to-r from-muted/60 via-card to-muted/40 px-4 py-3 backdrop-blur">
+                            <div className="flex items-center gap-2">
+                                <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-gradient-to-br from-blue-600 to-indigo-600 text-white shadow-sm shadow-blue-600/30"><FileText className="h-4 w-4" /></span>
+                                <h2 className="text-sm font-bold tracking-tight">Comprobantes</h2>
+                            </div>
+                            <p className="text-xs text-muted-foreground">
+                                Mostrando <b className="text-foreground">{vistas.length}</b> de {filas.length} · total <b className="font-mono text-foreground">{soles(totalVistas)}</b>
+                            </p>
+                        </div>
+                        {/* zona de scroll interno */}
+                        <div className="max-h-[56vh] overflow-auto overscroll-contain [scrollbar-width:thin]">
                         <table className="w-full text-sm">
                             <thead className="sticky top-0 z-10">
-                                <tr className="border-b bg-muted/60 text-left text-[11px] uppercase tracking-wide text-muted-foreground backdrop-blur">
+                                <tr className="border-b bg-muted/80 text-left text-[11px] uppercase tracking-wide text-muted-foreground shadow-sm backdrop-blur-md">
                                     <th className="w-10 px-3 py-2.5"></th>
                                     <th className="px-3 py-2.5">Comprobante</th>
                                     <th className="px-3 py-2.5">Fecha</th>
@@ -251,15 +266,16 @@ export default function ImportarComprasSirePage() {
                                 })}
                             </tbody>
                             {vistas.length > 0 && (
-                                <tfoot>
-                                    <tr className="border-t bg-muted/40 font-semibold">
+                                <tfoot className="sticky bottom-0 z-10">
+                                    <tr className="border-t bg-muted/80 font-semibold shadow-[0_-2px_8px_-4px_rgba(0,0,0,0.25)] backdrop-blur-md">
                                         <td colSpan={6} className="px-3 py-2 text-right text-xs uppercase tracking-wide text-muted-foreground">Total mostrado ({vistas.length})</td>
-                                        <td className="px-3 py-2 text-right font-mono tabular-nums">{soles(vistas.reduce((s, f) => s + Number(f.total ?? 0), 0))}</td>
+                                        <td className="px-3 py-2 text-right font-mono tabular-nums">{soles(totalVistas)}</td>
                                         <td />
                                     </tr>
                                 </tfoot>
                             )}
                         </table>
+                        </div>
                     </div>
 
                     {(c?.rechazos ?? 0) > 0 && (
