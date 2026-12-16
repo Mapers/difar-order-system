@@ -30,6 +30,7 @@ export default function ImportarComprasSirePage() {
     const [busca, setBusca] = useState('')
     const [edit, setEdit] = useState<EditState>(null)
     const [resultado, setResultado] = useState<Resultado | null>(null)
+    const [confirmar, setConfirmar] = useState<{ titulo: string; mensaje: string; ok: string; tono: 'rojo' | 'azul'; accion: () => void } | null>(null)
     const [cuentas, setCuentas] = useState<CuentaOpcion[]>([])
     const [cta, setCta] = useState<string>('6010101')
     const input = useRef<HTMLInputElement>(null)
@@ -101,7 +102,6 @@ export default function ImportarComprasSirePage() {
 
     const correr = async (grabar: boolean) => {
         if (!preview) return
-        if (grabar && !window.confirm('¿Importar al Registro de Compras? Se grabarán los comprobantes válidos.')) return
         setCargando(grabar ? 'Importando…' : 'Simulando (no graba)…')
         try {
             const r = grabar ? await SireComprasService.grabar(preview.sesion, anioEjercicio(), cta)
@@ -277,11 +277,15 @@ export default function ImportarComprasSirePage() {
                                 {ctaDesc && <span className="hidden sm:inline"> · {ctaDesc}</span>}
                             </span>
                             <div className="ml-auto flex flex-wrap gap-2">
-                                <Button variant="outline" onClick={limpiar} disabled={!!cargando}><RefreshCw className="mr-2 h-4 w-4" /> Limpiar</Button>
+                                <Button variant="outline" disabled={!!cargando}
+                                    onClick={() => setConfirmar({ titulo: 'Vaciar la vista previa', mensaje: 'Se quitarán todos los comprobantes cargados y volverás a la pantalla de subida. No se graba nada en el Registro de Compras.', ok: 'Sí, limpiar', tono: 'rojo', accion: limpiar })}>
+                                    <RefreshCw className="mr-2 h-4 w-4" /> Limpiar
+                                </Button>
                                 <Button variant="outline" onClick={() => correr(false)} disabled={!!cargando || filas.length === 0}>
                                     {cargando?.startsWith('Simul') ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Eye className="mr-2 h-4 w-4" />} Simular (no graba)
                                 </Button>
-                                <Button onClick={() => correr(true)} disabled={!!cargando || bloqueaImportar}>
+                                <Button disabled={!!cargando || bloqueaImportar}
+                                    onClick={() => setConfirmar({ titulo: 'Importar al Registro de Compras', mensaje: `Se grabarán ${filas.length - (c?.rechazos ?? 0)} comprobante(s) válido(s) en el Registro de Compras (cuenta ${cta}). Esta acción sí graba.`, ok: 'Sí, importar', tono: 'azul', accion: () => correr(true) })}>
                                     {cargando === 'Importando…' ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <CheckCircle2 className="mr-2 h-4 w-4" />} Importar
                                 </Button>
                             </div>
@@ -370,10 +374,34 @@ export default function ImportarComprasSirePage() {
                                 </div>
                             )}
                             {!resultado.grabado && (
-                                <Button className="w-full" onClick={() => { setResultado(null); correr(true) }} disabled={bloqueaImportar}><CheckCircle2 className="mr-2 h-4 w-4" /> Importar ahora</Button>
+                                <Button className="w-full" disabled={bloqueaImportar}
+                                    onClick={() => { setResultado(null); setConfirmar({ titulo: 'Importar al Registro de Compras', mensaje: `Se grabarán ${filas.length - (c?.rechazos ?? 0)} comprobante(s) válido(s) en el Registro de Compras (cuenta ${cta}). Esta acción sí graba.`, ok: 'Sí, importar', tono: 'azul', accion: () => correr(true) }) }}>
+                                    <CheckCircle2 className="mr-2 h-4 w-4" /> Importar ahora
+                                </Button>
                             )}
                         </div>
                     )}
+                </DialogContent>
+            </Dialog>
+
+            {/* Modal de confirmación (acciones que pueden pulsarse por error) */}
+            <Dialog open={!!confirmar} onOpenChange={o => { if (!o) setConfirmar(null) }}>
+                <DialogContent className="max-w-sm">
+                    <DialogHeader>
+                        <DialogTitle className="flex items-center gap-2 text-base">
+                            <AlertTriangle className={cn('h-5 w-5', confirmar?.tono === 'rojo' ? 'text-rose-600' : 'text-blue-600')} />
+                            {confirmar?.titulo}
+                        </DialogTitle>
+                        <DialogDescription className="text-sm">{confirmar?.mensaje}</DialogDescription>
+                    </DialogHeader>
+                    <div className="mt-3 flex justify-end gap-2">
+                        <Button variant="outline" onClick={() => setConfirmar(null)}>Cancelar</Button>
+                        <Button
+                            className={cn(confirmar?.tono === 'rojo' && 'bg-rose-600 text-white hover:bg-rose-700')}
+                            onClick={() => { const a = confirmar?.accion; setConfirmar(null); a?.() }}>
+                            {confirmar?.ok}
+                        </Button>
+                    </div>
                 </DialogContent>
             </Dialog>
         </div>
