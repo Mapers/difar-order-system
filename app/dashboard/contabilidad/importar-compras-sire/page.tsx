@@ -1,9 +1,9 @@
 'use client'
 
-import React, { useMemo, useRef, useState } from 'react'
+import React, { useEffect, useMemo, useRef, useState } from 'react'
 import {
-    AlertTriangle, CheckCircle2, Eye, Loader2, Pencil, RefreshCw, Save,
-    Trash2, UploadCloud, X, Download, ShieldCheck,
+    AlertTriangle, CheckCircle2, ChevronDown, Eye, Landmark, Loader2, Pencil, RefreshCw,
+    Save, Search, Trash2, UploadCloud, X, Download, ShieldCheck, FileText, Building2,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
@@ -11,7 +11,7 @@ import { cn } from '@/lib/utils'
 import { toast } from '@/app/hooks/useToast'
 import { textoError } from '@/components/contabilidad/datos-generales/comunes'
 import {
-    FilaPreview, Preview, Resultado, SireComprasService, leerArchivoSireCompras,
+    CuentaOpcion, FilaPreview, Preview, ProveedorOpcion, Resultado, SireComprasService, leerArchivoSireCompras,
 } from '@/app/services/contabilidad/SireComprasService'
 
 const soles = (v: unknown) => `S/ ${Number(v ?? 0).toLocaleString('es-PE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
@@ -19,8 +19,7 @@ const dmy = (v: unknown) => { if (!v) return ''; const s = String(v).slice(0, 10
 const TIPO: Record<string, string> = { '01': 'FAC', '03': 'BOL', '07': 'NC', '08': 'ND', '14': 'REC', '50': 'DUA' }
 const nivelDe = (f: FilaPreview): 'rechazo' | 'aviso' | 'ok' => (f.motivo_rechazo ? 'rechazo' : f.aviso ? 'aviso' : 'ok')
 
-type Fila = FilaPreview
-type EditState = { fila: Fila; campos: Record<string, string> } | null
+type EditState = { fila: FilaPreview; campos: Record<string, string> } | null
 
 export default function ImportarComprasSirePage() {
     const [preview, setPreview] = useState<Preview | null>(null)
@@ -31,11 +30,23 @@ export default function ImportarComprasSirePage() {
     const [busca, setBusca] = useState('')
     const [edit, setEdit] = useState<EditState>(null)
     const [resultado, setResultado] = useState<Resultado | null>(null)
+    const [cuentas, setCuentas] = useState<CuentaOpcion[]>([])
+    const [cta, setCta] = useState<string>('6010101')
     const input = useRef<HTMLInputElement>(null)
 
     const c = preview?.contadores
     const filas = preview?.filas ?? []
     const bloqueaImportar = !preview || filas.length === 0 || (c?.rechazos ?? 0) > 0
+    const totalLote = useMemo(() => filas.reduce((s, f) => s + Number(f.total ?? 0), 0), [filas])
+    const ctaDesc = useMemo(() => cuentas.find(x => x.Cod_Contab === cta)?.Descricpion ?? '', [cuentas, cta])
+
+    // Catálogo de cuentas contables (una sola vez, al entrar a revisar)
+    useEffect(() => {
+        if (!preview || cuentas.length) return
+        SireComprasService.catalogos()
+            .then(cat => { setCuentas(cat.cuentas ?? []); if (cat.ctaDefecto) setCta(cat.ctaDefecto) })
+            .catch(() => { /* el backend usa 6010101 por defecto */ })
+    }, [preview, cuentas.length])
 
     const vistas = useMemo(() => {
         let fs = filas
@@ -72,7 +83,7 @@ export default function ImportarComprasSirePage() {
         finally { setCargando(null) }
     }
 
-    const eliminar = async (fila: Fila) => {
+    const eliminar = async (fila: FilaPreview) => {
         if (!preview) return
         setCargando('Quitando fila…')
         try { refrescar(await SireComprasService.eliminarFila(preview.sesion, fila.stg_id)) }
@@ -83,7 +94,7 @@ export default function ImportarComprasSirePage() {
     const limpiar = async () => {
         if (!preview) return
         try { await SireComprasService.limpiar(preview.sesion) } catch { /* no bloquea */ }
-        setPreview(null); setResultado(null); setFiltro('todos'); setBusca('')
+        setPreview(null); setResultado(null); setFiltro('todos'); setBusca(''); setCuentas([])
     }
 
     const anioEjercicio = () => { const a = Number(filas[0]?.anio); return Number.isInteger(a) && a > 2000 ? a : new Date().getFullYear() }
@@ -93,10 +104,10 @@ export default function ImportarComprasSirePage() {
         if (grabar && !window.confirm('¿Importar al Registro de Compras? Se grabarán los comprobantes válidos.')) return
         setCargando(grabar ? 'Importando…' : 'Simulando (no graba)…')
         try {
-            const r = grabar ? await SireComprasService.grabar(preview.sesion, anioEjercicio())
-                : await SireComprasService.simular(preview.sesion, anioEjercicio())
+            const r = grabar ? await SireComprasService.grabar(preview.sesion, anioEjercicio(), cta)
+                : await SireComprasService.simular(preview.sesion, anioEjercicio(), cta)
             setResultado(r)
-            if (grabar) { toast({ title: 'Importación realizada', description: 'Los comprobantes se grabaron.', variant: 'success' }) }
+            if (grabar) toast({ title: 'Importación realizada', description: 'Los comprobantes se grabaron.', variant: 'success' })
         } catch (e) { toast({ title: grabar ? 'No se pudo importar' : 'No se pudo simular', description: await textoError(e, 'Inténtalo de nuevo.'), variant: 'error' }) }
         finally { setCargando(null) }
     }
@@ -104,16 +115,23 @@ export default function ImportarComprasSirePage() {
     return (
         <div className="mx-auto w-full max-w-7xl space-y-4 p-4 sm:p-6">
             {/* Cabecera */}
-            <div className="overflow-hidden rounded-2xl border bg-gradient-to-br from-indigo-600 via-blue-700 to-cyan-700 text-white shadow-sm">
-                <div className="flex items-center gap-3 px-5 py-4">
-                    <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-white/15 ring-4 ring-white/10"><ShieldCheck className="h-5 w-5" /></span>
-                    <div className="min-w-0">
+            <div className="relative overflow-hidden rounded-2xl border bg-gradient-to-br from-indigo-600 via-blue-700 to-cyan-700 text-white shadow-md">
+                <div className="pointer-events-none absolute -right-10 -top-10 h-40 w-40 rounded-full bg-white/10 blur-2xl" />
+                <div className="flex flex-wrap items-center gap-3 px-5 py-4">
+                    <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-white/15 ring-4 ring-white/10"><ShieldCheck className="h-6 w-6" /></span>
+                    <div className="min-w-0 flex-1">
                         <h1 className="text-lg font-bold">Importar Compras SIRE</h1>
                         <p className="text-xs text-blue-100">
-                            {preview ? `${filas.length} comprobantes · revisa y corrige antes de importar`
+                            {preview ? `${filas.length} comprobantes · ${soles(totalLote)} · revisa y corrige antes de importar`
                                 : 'Sube la propuesta de SUNAT (.txt) o tu Excel corregido (.xlsx), revísala y corrígela antes de importar al Registro de Compras.'}
                         </p>
                     </div>
+                    {preview && (
+                        <div className="flex items-center gap-2 text-[11px]">
+                            <span className="inline-flex items-center gap-1 rounded-full bg-white/15 px-2.5 py-1"><FileText className="h-3.5 w-3.5" /> {preview.origen?.toUpperCase() ?? 'SIRE'}</span>
+                            <span className="inline-flex items-center gap-1 rounded-full bg-white/15 px-2.5 py-1">Ejercicio {anioEjercicio()}</span>
+                        </div>
+                    )}
                 </div>
             </div>
 
@@ -124,9 +142,9 @@ export default function ImportarComprasSirePage() {
                         onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') input.current?.click() }}
                         onDragOver={e => { e.preventDefault(); setArrastrando(true) }} onDragLeave={() => setArrastrando(false)}
                         onDrop={e => { e.preventDefault(); setArrastrando(false); tomarArchivo(e.dataTransfer.files?.[0]) }}
-                        className={cn('group flex cursor-pointer flex-col items-center justify-center gap-3 rounded-2xl border-2 border-dashed px-6 py-14 text-center transition-all',
+                        className={cn('group flex cursor-pointer flex-col items-center justify-center gap-3 rounded-2xl border-2 border-dashed px-6 py-16 text-center transition-all',
                             arrastrando ? 'scale-[1.01] border-blue-500 bg-blue-50 dark:bg-blue-950/40' : 'border-muted-foreground/30 bg-muted/20 hover:border-blue-400 hover:bg-blue-50/50 dark:hover:bg-blue-950/20')}>
-                        <span className="flex h-16 w-16 items-center justify-center rounded-2xl bg-gradient-to-br from-blue-600 to-indigo-600 text-white shadow-lg shadow-blue-600/30 group-hover:-translate-y-1 transition-transform">
+                        <span className="flex h-16 w-16 items-center justify-center rounded-2xl bg-gradient-to-br from-blue-600 to-indigo-600 text-white shadow-lg shadow-blue-600/30 transition-transform group-hover:-translate-y-1">
                             {cargando ? <Loader2 className="h-8 w-8 animate-spin" /> : <UploadCloud className="h-8 w-8" />}
                         </span>
                         <div>
@@ -151,50 +169,56 @@ export default function ImportarComprasSirePage() {
             {/* Revisar */}
             {preview && (
                 <>
-                    {/* Contadores */}
-                    <div className="flex flex-wrap items-center gap-2">
-                        <Chip tono="slate" label="Comprobantes" valor={c?.total ?? 0} />
-                        <Chip tono="emerald" label="OK" valor={c?.ok ?? 0} />
-                        <Chip tono="amber" label="Con aviso" valor={c?.avisos ?? 0} />
-                        <Chip tono="rose" label="Con rechazo" valor={c?.rechazos ?? 0} />
-                        {preview.origen && <span className="ml-auto inline-flex items-center gap-1 rounded-full bg-muted px-2.5 py-1 text-[11px] text-muted-foreground"><Download className="h-3 w-3" /> {preview.origen.toUpperCase()}</span>}
+                    {/* Tarjetas de conteo */}
+                    <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                        <Tarjeta tono="slate" label="Comprobantes" valor={c?.total ?? 0} />
+                        <Tarjeta tono="emerald" label="OK" valor={c?.ok ?? 0} />
+                        <Tarjeta tono="amber" label="Con aviso" valor={c?.avisos ?? 0} />
+                        <Tarjeta tono="rose" label="Con rechazo" valor={c?.rechazos ?? 0} />
                     </div>
 
-                    {/* Filtros + búsqueda */}
-                    <div className="flex flex-wrap items-center gap-2">
+                    {/* Barra: cuenta contable + filtros + búsqueda */}
+                    <div className="flex flex-wrap items-center gap-3 rounded-2xl border bg-card p-3 shadow-sm">
+                        <SelectorCuenta cuentas={cuentas} valor={cta} onChange={setCta} />
+                        <div className="h-8 w-px bg-border" />
                         <div className="flex gap-1 rounded-xl border bg-muted/40 p-1">
                             {([['todos', 'Todas'], ['rechazo', 'Solo rechazos'], ['aviso', 'Solo avisos']] as const).map(([k, t]) => (
                                 <button key={k} onClick={() => setFiltro(k)}
                                     className={cn('rounded-lg px-3 py-1.5 text-sm transition-colors', filtro === k ? 'bg-blue-600 text-white shadow-sm' : 'text-muted-foreground hover:text-foreground')}>{t}</button>
                             ))}
                         </div>
-                        <input value={busca} onChange={e => setBusca(e.target.value)} placeholder="Buscar proveedor / número…"
-                            className="ml-auto min-w-[220px] rounded-xl border bg-background px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-blue-500/40" />
+                        <div className="relative ml-auto">
+                            <Search className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+                            <input value={busca} onChange={e => setBusca(e.target.value)} placeholder="Buscar proveedor / número…"
+                                className="min-w-[240px] rounded-xl border bg-background py-2 pl-8 pr-3 text-sm outline-none focus:ring-2 focus:ring-blue-500/40" />
+                        </div>
                     </div>
 
                     {/* Tabla */}
                     <div className="overflow-x-auto rounded-2xl border bg-card shadow-sm">
                         <table className="w-full text-sm">
-                            <thead>
-                                <tr className="border-b bg-muted/40 text-left text-[11px] uppercase tracking-wide text-muted-foreground">
-                                    <th className="px-3 py-2.5 w-10"></th>
+                            <thead className="sticky top-0 z-10">
+                                <tr className="border-b bg-muted/60 text-left text-[11px] uppercase tracking-wide text-muted-foreground backdrop-blur">
+                                    <th className="w-10 px-3 py-2.5"></th>
                                     <th className="px-3 py-2.5">Comprobante</th>
                                     <th className="px-3 py-2.5">Fecha</th>
                                     <th className="px-3 py-2.5">Proveedor</th>
+                                    <th className="px-3 py-2.5">Cuenta</th>
                                     <th className="px-3 py-2.5">Mon.</th>
                                     <th className="px-3 py-2.5 text-right">Total</th>
-                                    <th className="px-3 py-2.5 w-24"></th>
+                                    <th className="w-24 px-3 py-2.5"></th>
                                 </tr>
                             </thead>
                             <tbody>
                                 {vistas.length === 0 ? (
-                                    <tr><td colSpan={7} className="px-3 py-10 text-center text-muted-foreground">Nada que mostrar en este filtro.</td></tr>
-                                ) : vistas.map(f => {
+                                    <tr><td colSpan={8} className="px-3 py-12 text-center text-muted-foreground">Nada que mostrar en este filtro.</td></tr>
+                                ) : vistas.map((f, i) => {
                                     const n = nivelDe(f)
                                     return (
-                                        <tr key={f.stg_id} className="border-b last:border-0 hover:bg-muted/30">
+                                        <tr key={f.stg_id} className={cn('border-b last:border-0 transition-colors hover:bg-blue-50/40 dark:hover:bg-blue-950/20', i % 2 && 'bg-muted/20')}>
                                             <td className="px-3 py-2">
-                                                <span className={cn('inline-block h-2.5 w-2.5 rounded-full', n === 'rechazo' ? 'bg-rose-500' : n === 'aviso' ? 'bg-amber-500' : 'bg-emerald-500')}
+                                                <span className={cn('inline-block h-2.5 w-2.5 rounded-full ring-2 ring-offset-1 ring-offset-card',
+                                                    n === 'rechazo' ? 'bg-rose-500 ring-rose-200 dark:ring-rose-900' : n === 'aviso' ? 'bg-amber-500 ring-amber-200 dark:ring-amber-900' : 'bg-emerald-500 ring-emerald-200 dark:ring-emerald-900')}
                                                     title={f.motivo_rechazo ?? f.aviso ?? 'OK'} />
                                             </td>
                                             <td className="px-3 py-2">
@@ -208,36 +232,52 @@ export default function ImportarComprasSirePage() {
                                                     </p>
                                                 )}
                                             </td>
-                                            <td className="px-3 py-2 whitespace-nowrap">{dmy(f.fecha)}</td>
-                                            <td className="px-3 py-2"><div className="max-w-[260px] truncate" title={f.razon_prov ?? ''}>{f.razon_prov}</div><span className="text-[11px] text-muted-foreground">{f.ruc_prov}</span></td>
+                                            <td className="whitespace-nowrap px-3 py-2">{dmy(f.fecha)}</td>
+                                            <td className="px-3 py-2"><div className="max-w-[260px] truncate font-medium" title={f.razon_prov ?? ''}>{f.razon_prov}</div><span className="text-[11px] text-muted-foreground">{f.ruc_prov}</span></td>
+                                            <td className="px-3 py-2">
+                                                <span className="font-mono text-xs font-semibold text-blue-700 dark:text-blue-300">{cta}</span>
+                                                {ctaDesc && <div className="max-w-[190px] truncate text-[11px] text-muted-foreground" title={ctaDesc}>{ctaDesc}</div>}
+                                            </td>
                                             <td className="px-3 py-2">{f.moneda}</td>
                                             <td className="px-3 py-2 text-right font-mono font-semibold tabular-nums">{soles(f.total)}</td>
                                             <td className="px-3 py-2">
                                                 <div className="flex justify-end gap-1">
-                                                    <button onClick={() => setEdit({ fila: f, campos: camposIniciales(f) })} className="rounded-lg p-1.5 text-blue-600 hover:bg-blue-50 dark:hover:bg-blue-950/40" title="Editar"><Pencil className="h-4 w-4" /></button>
-                                                    <button onClick={() => eliminar(f)} className="rounded-lg p-1.5 text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40" title="Quitar"><Trash2 className="h-4 w-4" /></button>
+                                                    <button onClick={() => setEdit({ fila: f, campos: camposIniciales(f) })} className="rounded-lg p-1.5 text-blue-600 transition-colors hover:bg-blue-100 dark:hover:bg-blue-950/50" title="Editar"><Pencil className="h-4 w-4" /></button>
+                                                    <button onClick={() => eliminar(f)} className="rounded-lg p-1.5 text-rose-600 transition-colors hover:bg-rose-100 dark:hover:bg-rose-950/50" title="Quitar"><Trash2 className="h-4 w-4" /></button>
                                                 </div>
                                             </td>
                                         </tr>
                                     )
                                 })}
                             </tbody>
+                            {vistas.length > 0 && (
+                                <tfoot>
+                                    <tr className="border-t bg-muted/40 font-semibold">
+                                        <td colSpan={6} className="px-3 py-2 text-right text-xs uppercase tracking-wide text-muted-foreground">Total mostrado ({vistas.length})</td>
+                                        <td className="px-3 py-2 text-right font-mono tabular-nums">{soles(vistas.reduce((s, f) => s + Number(f.total ?? 0), 0))}</td>
+                                        <td />
+                                    </tr>
+                                </tfoot>
+                            )}
                         </table>
                     </div>
 
-                    {bloqueaImportar && (c?.rechazos ?? 0) > 0 && (
+                    {(c?.rechazos ?? 0) > 0 && (
                         <p className="flex items-center gap-1.5 text-xs text-amber-700 dark:text-amber-300"><AlertTriangle className="h-3.5 w-3.5" /> Resuelve o quita los {c?.rechazos} comprobante(s) con rechazo para poder importar.</p>
                     )}
 
                     {/* Acciones */}
-                    <div className="flex flex-wrap items-center justify-end gap-2 border-t pt-3">
-                        <Button variant="outline" onClick={limpiar} disabled={!!cargando}><RefreshCw className="mr-2 h-4 w-4" /> Limpiar</Button>
-                        <Button variant="outline" onClick={() => correr(false)} disabled={!!cargando || filas.length === 0}>
-                            {cargando?.startsWith('Simul') ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Eye className="mr-2 h-4 w-4" />} Simular (no graba)
-                        </Button>
-                        <Button onClick={() => correr(true)} disabled={!!cargando || bloqueaImportar}>
-                            {cargando === 'Importando…' ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <CheckCircle2 className="mr-2 h-4 w-4" />} Importar
-                        </Button>
+                    <div className="flex flex-wrap items-center gap-2 border-t pt-3">
+                        <span className="text-xs text-muted-foreground">Cuenta de gasto: <b className="font-mono text-foreground">{cta}</b></span>
+                        <div className="ml-auto flex flex-wrap gap-2">
+                            <Button variant="outline" onClick={limpiar} disabled={!!cargando}><RefreshCw className="mr-2 h-4 w-4" /> Limpiar</Button>
+                            <Button variant="outline" onClick={() => correr(false)} disabled={!!cargando || filas.length === 0}>
+                                {cargando?.startsWith('Simul') ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Eye className="mr-2 h-4 w-4" />} Simular (no graba)
+                            </Button>
+                            <Button onClick={() => correr(true)} disabled={!!cargando || bloqueaImportar}>
+                                {cargando === 'Importando…' ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <CheckCircle2 className="mr-2 h-4 w-4" />} Importar
+                            </Button>
+                        </div>
                     </div>
                 </>
             )}
@@ -250,15 +290,22 @@ export default function ImportarComprasSirePage() {
                         <DialogDescription className="text-xs">Corrige los datos; al guardar se recalcula la validación.</DialogDescription>
                     </DialogHeader>
                     {edit && (
-                        <div className="grid grid-cols-2 gap-3">
-                            {CAMPOS_EDIT.map(({ k, label, tipo }) => (
-                                <label key={k} className={cn('text-xs', k === 'razon_social_prov' && 'col-span-2')}>
-                                    <span className="mb-1 block font-medium text-muted-foreground">{label}</span>
-                                    <input type={tipo === 'num' ? 'number' : tipo === 'date' ? 'date' : 'text'} step="0.01"
-                                        value={edit.campos[k] ?? ''} onChange={e => setEdit(s => s && ({ ...s, campos: { ...s.campos, [k]: e.target.value } }))}
-                                        className="w-full rounded-lg border bg-background px-2.5 py-1.5 text-sm outline-none focus:ring-2 focus:ring-blue-500/40" />
-                                </label>
-                            ))}
+                        <div className="space-y-3">
+                            {/* Autocompletar de proveedor */}
+                            <AutocompleteProveedor
+                                ruc={edit.campos.nro_doc_ident ?? ''} razon={edit.campos.razon_social_prov ?? ''}
+                                onElegir={(p) => setEdit(s => s && ({ ...s, campos: { ...s.campos, nro_doc_ident: p.RUC, razon_social_prov: p.Nombre } }))}
+                            />
+                            <div className="grid grid-cols-2 gap-3">
+                                {CAMPOS_EDIT.map(({ k, label, tipo }) => (
+                                    <label key={k} className="text-xs">
+                                        <span className="mb-1 block font-medium text-muted-foreground">{label}</span>
+                                        <input type={tipo === 'num' ? 'number' : tipo === 'date' ? 'date' : 'text'} step="0.01"
+                                            value={edit.campos[k] ?? ''} onChange={e => setEdit(s => s && ({ ...s, campos: { ...s.campos, [k]: e.target.value } }))}
+                                            className="w-full rounded-lg border bg-background px-2.5 py-1.5 text-sm outline-none focus:ring-2 focus:ring-blue-500/40" />
+                                    </label>
+                                ))}
+                            </div>
                         </div>
                     )}
                     <div className="mt-2 flex justify-end gap-2">
@@ -268,11 +315,11 @@ export default function ImportarComprasSirePage() {
                 </DialogContent>
             </Dialog>
 
-            {/* Modal de resultado (simular / grabar) */}
+            {/* Modal de resultado */}
             <Dialog open={!!resultado} onOpenChange={o => { if (!o) setResultado(null) }}>
                 <DialogContent className="max-h-[90vh] max-w-2xl overflow-y-auto">
                     <DialogHeader>
-                        <DialogTitle className="text-base flex items-center gap-2">
+                        <DialogTitle className="flex items-center gap-2 text-base">
                             {resultado?.grabado ? <CheckCircle2 className="h-5 w-5 text-emerald-600" /> : <Eye className="h-5 w-5 text-blue-600" />}
                             {resultado?.grabado ? 'Importación realizada' : 'Simulación (no se grabó nada)'}
                         </DialogTitle>
@@ -325,15 +372,118 @@ export default function ImportarComprasSirePage() {
     )
 }
 
+// ------------------------------------------------ Selector de cuenta contable (buscable)
+function SelectorCuenta({ cuentas, valor, onChange }: { cuentas: CuentaOpcion[]; valor: string; onChange: (v: string) => void }) {
+    const [open, setOpen] = useState(false)
+    const [q, setQ] = useState('')
+    const sel = cuentas.find(x => x.Cod_Contab === valor)
+    const lista = useMemo(() => {
+        const s = q.trim().toLowerCase()
+        const base = s ? cuentas.filter(x => `${x.Cod_Contab} ${x.Descricpion}`.toLowerCase().includes(s)) : cuentas
+        return base.slice(0, 80)
+    }, [cuentas, q])
+    return (
+        <div className="relative">
+            <button type="button" onClick={() => setOpen(o => !o)}
+                className="flex items-center gap-2 rounded-xl border bg-background px-3 py-2 text-sm hover:border-blue-400">
+                <Landmark className="h-4 w-4 text-blue-600" />
+                <span className="text-muted-foreground">Cuenta de gasto:</span>
+                <span className="font-mono font-semibold">{valor}</span>
+                {sel && <span className="max-w-[180px] truncate text-xs text-muted-foreground">· {sel.Descricpion}</span>}
+                <ChevronDown className="h-4 w-4 text-muted-foreground" />
+            </button>
+            {open && (
+                <>
+                    <div className="fixed inset-0 z-20" onClick={() => setOpen(false)} />
+                    <div className="absolute left-0 top-full z-30 mt-1 w-[360px] rounded-xl border bg-popover p-2 shadow-lg">
+                        <div className="relative mb-2">
+                            <Search className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+                            <input autoFocus value={q} onChange={e => setQ(e.target.value)} placeholder="Buscar cuenta por código o nombre…"
+                                className="w-full rounded-lg border bg-background py-2 pl-8 pr-3 text-sm outline-none focus:ring-2 focus:ring-blue-500/40" />
+                        </div>
+                        <ul className="max-h-72 overflow-y-auto">
+                            {lista.length === 0 ? <li className="px-2 py-3 text-center text-xs text-muted-foreground">Sin coincidencias.</li>
+                                : lista.map(x => (
+                                    <li key={x.Cod_Contab}>
+                                        <button type="button" onClick={() => { onChange(x.Cod_Contab); setOpen(false); setQ('') }}
+                                            className={cn('flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-sm hover:bg-blue-50 dark:hover:bg-blue-950/40', x.Cod_Contab === valor && 'bg-blue-50 dark:bg-blue-950/40')}>
+                                            <span className="font-mono font-semibold text-blue-700 dark:text-blue-300">{x.Cod_Contab}</span>
+                                            <span className="truncate text-muted-foreground">{x.Descricpion}</span>
+                                        </button>
+                                    </li>
+                                ))}
+                        </ul>
+                    </div>
+                </>
+            )}
+        </div>
+    )
+}
+
+// ------------------------------------------------ Autocompletar de proveedor
+function AutocompleteProveedor({ ruc, razon, onElegir }: { ruc: string; razon: string; onElegir: (p: ProveedorOpcion) => void }) {
+    const [q, setQ] = useState('')
+    const [sug, setSug] = useState<ProveedorOpcion[]>([])
+    const [buscando, setBuscando] = useState(false)
+    const [abierto, setAbierto] = useState(false)
+    const t = useRef<ReturnType<typeof setTimeout> | null>(null)
+
+    const buscar = (texto: string) => {
+        setQ(texto); setAbierto(true)
+        if (t.current) clearTimeout(t.current)
+        if (texto.trim().length < 2) { setSug([]); return }
+        setBuscando(true)
+        t.current = setTimeout(async () => {
+            try { setSug(await SireComprasService.buscarProveedores(texto)) } catch { setSug([]) } finally { setBuscando(false) }
+        }, 300)
+    }
+
+    return (
+        <div className="rounded-xl border bg-muted/30 p-3">
+            <div className="mb-1 flex items-center gap-1.5 text-xs font-medium text-muted-foreground"><Building2 className="h-3.5 w-3.5" /> Buscar proveedor (autocompletar)</div>
+            <div className="relative">
+                <Search className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+                <input value={q} onChange={e => buscar(e.target.value)} onFocus={() => q && setAbierto(true)}
+                    placeholder="Escribe RUC o nombre del proveedor…"
+                    className="w-full rounded-lg border bg-background py-2 pl-8 pr-8 text-sm outline-none focus:ring-2 focus:ring-blue-500/40" />
+                {buscando && <Loader2 className="absolute right-2.5 top-1/2 h-4 w-4 -translate-y-1/2 animate-spin text-muted-foreground" />}
+                {abierto && q.trim().length >= 2 && (
+                    <>
+                        <div className="fixed inset-0 z-20" onClick={() => setAbierto(false)} />
+                        <ul className="absolute left-0 right-0 top-full z-30 mt-1 max-h-60 overflow-y-auto rounded-xl border bg-popover p-1 shadow-lg">
+                            {!buscando && sug.length === 0 ? <li className="px-2 py-3 text-center text-xs text-muted-foreground">Sin coincidencias.</li>
+                                : sug.map(p => (
+                                    <li key={p.Codigo}>
+                                        <button type="button" onClick={() => { onElegir(p); setAbierto(false); setQ('') }}
+                                            className="flex w-full flex-col rounded-lg px-2 py-1.5 text-left hover:bg-blue-50 dark:hover:bg-blue-950/40">
+                                            <span className="text-sm font-medium">{p.Nombre}</span>
+                                            <span className="font-mono text-[11px] text-muted-foreground">{p.RUC}</span>
+                                        </button>
+                                    </li>
+                                ))}
+                        </ul>
+                    </>
+                )}
+            </div>
+            <p className="mt-1.5 text-[11px] text-muted-foreground">Actual: <span className="font-mono">{ruc || '—'}</span> · {razon || 'sin proveedor'}</p>
+        </div>
+    )
+}
+
 // ------------------------------------------------ auxiliares de UI
 const TONOS = {
-    slate: 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-200',
-    emerald: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-200',
-    amber: 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-200',
-    rose: 'bg-rose-100 text-rose-800 dark:bg-rose-950 dark:text-rose-200',
+    slate: 'from-slate-50 to-slate-100 text-slate-700 ring-slate-200 dark:from-slate-900 dark:to-slate-800 dark:text-slate-200 dark:ring-slate-700',
+    emerald: 'from-emerald-50 to-teal-50 text-emerald-800 ring-emerald-200 dark:from-emerald-950 dark:to-teal-950 dark:text-emerald-200 dark:ring-emerald-900',
+    amber: 'from-amber-50 to-orange-50 text-amber-800 ring-amber-200 dark:from-amber-950 dark:to-orange-950 dark:text-amber-200 dark:ring-amber-900',
+    rose: 'from-rose-50 to-red-50 text-rose-800 ring-rose-200 dark:from-rose-950 dark:to-red-950 dark:text-rose-200 dark:ring-rose-900',
 } as const
-function Chip({ tono, label, valor }: { tono: keyof typeof TONOS; label: string; valor: number }) {
-    return <span className={cn('inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-sm font-semibold', TONOS[tono])}><b className="tabular-nums">{valor}</b> {label}</span>
+function Tarjeta({ tono, label, valor }: { tono: keyof typeof TONOS; label: string; valor: number }) {
+    return (
+        <div className={cn('rounded-2xl bg-gradient-to-br p-3 ring-1', TONOS[tono])}>
+            <p className="text-2xl font-bold tabular-nums">{valor}</p>
+            <p className="text-xs font-medium opacity-80">{label}</p>
+        </div>
+    )
 }
 
 const CAMPOS_EDIT: { k: string; label: string; tipo: 'text' | 'num' | 'date' }[] = [
@@ -345,7 +495,6 @@ const CAMPOS_EDIT: { k: string; label: string; tipo: 'text' | 'num' | 'date' }[]
     { k: 'moneda', label: 'Moneda', tipo: 'text' },
     { k: 'tipo_cambio', label: 'Tipo de cambio', tipo: 'num' },
     { k: 'total_cp', label: 'Total', tipo: 'num' },
-    { k: 'razon_social_prov', label: 'Razón social proveedor', tipo: 'text' },
 ]
 function camposIniciales(f: FilaPreview): Record<string, string> {
     return {

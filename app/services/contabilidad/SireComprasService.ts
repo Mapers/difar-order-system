@@ -33,6 +33,10 @@ export interface FilaPreview {
 export interface Contadores { ok: number; avisos: number; rechazos: number; total: number }
 export interface Preview { sesion: string; filas: FilaPreview[]; contadores: Contadores; origen?: 'txt' | 'xlsx' }
 
+export interface ProveedorOpcion { Codigo: string; RUC: string; Nombre: string; Proveedor: string }
+export interface CuentaOpcion { Cod_Contab: string; Descricpion: string; IdCtaContable?: number }
+export interface Catalogos { cuentas: CuentaOpcion[]; condiciones: unknown[]; ctaDefecto: string }
+
 export interface ResumenItem { concepto: string; valor: string }
 export interface Rechazo { stg_id: number; car_sire: string; nivel: 'RECHAZADO' | 'AVISO'; motivo: string }
 export interface Descuadre { car_sire: string; grupo: string; cargos: number; abonos: number }
@@ -146,12 +150,21 @@ export const SireComprasService = {
     async limpiar(sesion: string): Promise<void> {
         await apiClient.post(ruta('/limpiar'), { sesion })
     },
-    async simular(sesion: string, anio?: number): Promise<Resultado> {
-        const { data } = await apiClient.post(ruta('/simular'), { sesion, anio }, { timeout: 300000 })
+    async buscarProveedores(buscar: string): Promise<ProveedorOpcion[]> {
+        if (buscar.trim().length < 2) return []
+        const { data } = await apiClient.get(ruta('/proveedores'), { params: { buscar } })
+        return data.data ?? []
+    },
+    async catalogos(): Promise<Catalogos> {
+        const { data } = await apiClient.get(ruta('/catalogos'))
         return data.data
     },
-    async grabar(sesion: string, anio?: number): Promise<Resultado> {
-        const { data } = await apiClient.post(ruta('/grabar'), { sesion, anio }, { timeout: 300000 })
+    async simular(sesion: string, anio?: number, cta?: string): Promise<Resultado> {
+        const { data } = await apiClient.post(ruta('/simular'), { sesion, anio, cta }, { timeout: 300000 })
+        return data.data
+    },
+    async grabar(sesion: string, anio?: number, cta?: string): Promise<Resultado> {
+        const { data } = await apiClient.post(ruta('/grabar'), { sesion, anio, cta }, { timeout: 300000 })
         return data.data
     },
 }
