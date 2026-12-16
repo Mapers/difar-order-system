@@ -3,7 +3,8 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react'
 import {
     AlertTriangle, CheckCircle2, ChevronDown, Eye, Landmark, Loader2, Pencil, RefreshCw,
-    Save, Search, Trash2, UploadCloud, X, Download, ShieldCheck, FileText, Building2,
+    Save, Search, Trash2, UploadCloud, X, ShieldCheck, FileText, Building2,
+    History, Clock, User, Hash, Sheet, FileType2,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
@@ -11,11 +12,13 @@ import { cn } from '@/lib/utils'
 import { toast } from '@/app/hooks/useToast'
 import { textoError } from '@/components/contabilidad/datos-generales/comunes'
 import {
-    CuentaOpcion, FilaPreview, Preview, ProveedorOpcion, Resultado, SireComprasService, leerArchivoSireCompras,
+    CuentaOpcion, FilaPreview, HistItem, Preview, ProveedorOpcion, Resultado, SireComprasService,
+    archivoABase64, base64AArchivo, leerArchivoSireCompras,
 } from '@/app/services/contabilidad/SireComprasService'
 
 const soles = (v: unknown) => `S/ ${Number(v ?? 0).toLocaleString('es-PE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
 const dmy = (v: unknown) => { if (!v) return ''; const s = String(v).slice(0, 10); return `${s.slice(8, 10)}/${s.slice(5, 7)}/${s.slice(0, 4)}` }
+const fechaHora = (v: unknown) => { if (!v) return ''; const s = String(v); const t = s.slice(11, 16); return `${dmy(s)}${t ? ` ${t}` : ''}` }
 const TIPO: Record<string, string> = { '01': 'FAC', '03': 'BOL', '07': 'NC', '08': 'ND', '14': 'REC', '50': 'DUA' }
 const nivelDe = (f: FilaPreview): 'rechazo' | 'aviso' | 'ok' => (f.motivo_rechazo ? 'rechazo' : f.aviso ? 'aviso' : 'ok')
 
@@ -30,9 +33,16 @@ export default function ImportarComprasSirePage() {
     const [busca, setBusca] = useState('')
     const [edit, setEdit] = useState<EditState>(null)
     const [resultado, setResultado] = useState<Resultado | null>(null)
-    const [confirmar, setConfirmar] = useState<{ titulo: string; mensaje: string; ok: string; tono: 'rojo' | 'azul'; accion: () => void } | null>(null)
+    const [confirmar, setConfirmar] = useState<{ titulo: string; mensaje: string; ok: string; tono: 'rojo' | 'azul'; pedirMotivo?: boolean; accion: (motivo?: string) => void } | null>(null)
     const [cuentas, setCuentas] = useState<CuentaOpcion[]>([])
     const [cta, setCta] = useState<string>('6010101')
+    // Histórico de cargas + modo "solo visualizar"
+    const [archivoInfo, setArchivoInfo] = useState<{ nombre: string; origen: 'txt' | 'xlsx' | 'xls'; mime: string; b64: string } | null>(null)
+    const [soloVista, setSoloVista] = useState(false)
+    const [histOpen, setHistOpen] = useState(false)
+    const [histItems, setHistItems] = useState<HistItem[]>([])
+    const [histCargando, setHistCargando] = useState(false)
+    const [motivoTxt, setMotivoTxt] = useState('')
     const input = useRef<HTMLInputElement>(null)
 
     const c = preview?.contadores
@@ -64,9 +74,11 @@ export default function ImportarComprasSirePage() {
         if (!/\.(txt|xlsx|xls)$/i.test(f.name)) { setError('Sube el .txt de SUNAT o el .xlsx editado.'); return }
         setCargando('Leyendo el archivo…')
         try {
-            const { origen, filas } = await leerArchivoSireCompras(f)
+            const [{ origen, filas }, b64] = await Promise.all([leerArchivoSireCompras(f), archivoABase64(f).catch(() => '')])
             setCargando(`Cargando ${filas.length} comprobantes…`)
             const p = await SireComprasService.cargar(filas, origen)
+            setSoloVista(false)
+            setArchivoInfo(b64 ? { nombre: f.name.slice(0, 255), origen, mime: f.type || '', b64 } : null)
             setPreview(p); setFiltro((p.contadores.rechazos ?? 0) > 0 ? 'rechazo' : 'todos')
         } catch (e) { setError(await textoError(e, 'No se pudo leer o cargar el archivo.')) }
         finally { setCargando(null) }
@@ -97,18 +109,53 @@ export default function ImportarComprasSirePage() {
         if (!preview) return
         try { await SireComprasService.limpiar(preview.sesion) } catch { /* no bloquea */ }
         setPreview(null); setResultado(null); setFiltro('todos'); setBusca(''); setCuentas([])
+        setSoloVista(false); setArchivoInfo(null)
+    }
+
+    // ---- Histórico de cargas ----
+    const abrirHistorial = async () => {
+        setHistOpen(true); setHistCargando(true)
+        try { setHistItems(await SireComprasService.listarHistorial(100)) }
+        catch (e) { toast({ title: 'No se pudo cargar el histórico', description: await textoError(e, ''), variant: 'error' }) }
+        finally { setHistCargando(false) }
+    }
+
+    // Vuelve a cargar una carga del histórico SOLO para visualizar (no permite doble importación).
+    const verDesdeHistorial = async (it: HistItem) => {
+        setHistCargando(true)
+        try {
+            const a = await SireComprasService.archivoHistorial(it.id)
+            const file = base64AArchivo(a.archivo_b64, a.nombre_archivo, a.mime ?? undefined)
+            const { origen, filas } = await leerArchivoSireCompras(file)
+            const p = await SireComprasService.cargar(filas, origen)
+            setArchivoInfo(null); setSoloVista(true)
+            setPreview(p); setFiltro('todos'); setBusca(''); setResultado(null)
+            if (it.cuenta_gasto) setCta(it.cuenta_gasto)
+            setHistOpen(false)
+            toast({ title: 'Carga abierta en modo lectura', description: `${it.nombre_archivo} · ${it.total_comprobantes} comprobantes`, variant: 'success' })
+        } catch (e) { toast({ title: 'No se pudo abrir la carga', description: await textoError(e, ''), variant: 'error' }) }
+        finally { setHistCargando(false) }
     }
 
     const anioEjercicio = () => { const a = Number(filas[0]?.anio); return Number.isInteger(a) && a > 2000 ? a : new Date().getFullYear() }
 
-    const correr = async (grabar: boolean) => {
-        if (!preview) return
+    const correr = async (grabar: boolean, motivo?: string) => {
+        if (!preview || soloVista) return
         setCargando(grabar ? 'Importando…' : 'Simulando (no graba)…')
         try {
             const r = grabar ? await SireComprasService.grabar(preview.sesion, anioEjercicio(), cta)
                 : await SireComprasService.simular(preview.sesion, anioEjercicio(), cta)
             setResultado(r)
-            if (grabar) toast({ title: 'Importación realizada', description: 'Los comprobantes se grabaron.', variant: 'success' })
+            if (grabar) {
+                toast({ title: 'Importación realizada', description: 'Los comprobantes se grabaron.', variant: 'success' })
+                // Registrar la carga en el histórico (binario + autoría + motivo). No bloquea la importación.
+                if (archivoInfo) {
+                    SireComprasService.guardarHistorial({
+                        sesion: preview.sesion, nombre: archivoInfo.nombre, origen: archivoInfo.origen, mime: archivoInfo.mime,
+                        total: filas.length, importe: totalLote, cuenta: cta, anio: anioEjercicio(), motivo, archivoB64: archivoInfo.b64,
+                    }).catch(() => { /* el histórico no debe afectar la importación */ })
+                }
+            }
         } catch (e) { toast({ title: grabar ? 'No se pudo importar' : 'No se pudo simular', description: await textoError(e, 'Inténtalo de nuevo.'), variant: 'error' }) }
         finally { setCargando(null) }
     }
@@ -127,12 +174,18 @@ export default function ImportarComprasSirePage() {
                                 : 'Sube la propuesta de SUNAT (.txt) o tu Excel corregido (.xlsx), revísala y corrígela antes de importar al Registro de Compras.'}
                         </p>
                     </div>
-                    {preview && (
-                        <div className="flex items-center gap-2 text-[11px]">
-                            <span className="inline-flex items-center gap-1 rounded-full bg-white/15 px-2.5 py-1"><FileText className="h-3.5 w-3.5" /> {preview.origen?.toUpperCase() ?? 'SIRE'}</span>
-                            <span className="inline-flex items-center gap-1 rounded-full bg-white/15 px-2.5 py-1">Ejercicio {anioEjercicio()}</span>
-                        </div>
-                    )}
+                    <div className="flex flex-wrap items-center gap-2 text-[11px]">
+                        {preview && (
+                            <>
+                                <span className="inline-flex items-center gap-1 rounded-full bg-white/15 px-2.5 py-1"><FileText className="h-3.5 w-3.5" /> {preview.origen?.toUpperCase() ?? 'SIRE'}</span>
+                                <span className="inline-flex items-center gap-1 rounded-full bg-white/15 px-2.5 py-1">Ejercicio {anioEjercicio()}</span>
+                            </>
+                        )}
+                        <button onClick={abrirHistorial}
+                            className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1.5 font-medium shadow-sm ring-1 ring-white/10 transition-colors hover:bg-white/25">
+                            <History className="h-3.5 w-3.5" /> Histórico
+                        </button>
+                    </div>
                 </div>
             </div>
 
@@ -256,10 +309,12 @@ export default function ImportarComprasSirePage() {
                                             <td className="px-3 py-2">{f.moneda}</td>
                                             <td className="px-3 py-2 text-right font-mono font-semibold tabular-nums">{soles(f.total)}</td>
                                             <td className="px-3 py-2">
-                                                <div className="flex justify-end gap-1">
-                                                    <button onClick={() => setEdit({ fila: f, campos: camposIniciales(f) })} className="rounded-lg p-1.5 text-blue-600 transition-colors hover:bg-blue-100 dark:hover:bg-blue-950/50" title="Editar"><Pencil className="h-4 w-4" /></button>
-                                                    <button onClick={() => eliminar(f)} className="rounded-lg p-1.5 text-rose-600 transition-colors hover:bg-rose-100 dark:hover:bg-rose-950/50" title="Quitar"><Trash2 className="h-4 w-4" /></button>
-                                                </div>
+                                                {!soloVista && (
+                                                    <div className="flex justify-end gap-1">
+                                                        <button onClick={() => setEdit({ fila: f, campos: camposIniciales(f) })} className="rounded-lg p-1.5 text-blue-600 transition-colors hover:bg-blue-100 dark:hover:bg-blue-950/50" title="Editar"><Pencil className="h-4 w-4" /></button>
+                                                        <button onClick={() => eliminar(f)} className="rounded-lg p-1.5 text-rose-600 transition-colors hover:bg-rose-100 dark:hover:bg-rose-950/50" title="Quitar"><Trash2 className="h-4 w-4" /></button>
+                                                    </div>
+                                                )}
                                             </td>
                                         </tr>
                                     )
@@ -288,23 +343,36 @@ export default function ImportarComprasSirePage() {
                         style={{ paddingBottom: 'max(0.75rem, env(safe-area-inset-bottom, 0px))' }}
                     >
                         <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-2">
-                            <span className="text-xs text-muted-foreground">
-                                Cuenta de gasto: <b className="font-mono text-foreground">{cta}</b>
-                                {ctaDesc && <span className="hidden sm:inline"> · {ctaDesc}</span>}
-                            </span>
-                            <div className="ml-auto flex flex-wrap gap-2">
-                                <Button variant="outline" disabled={!!cargando}
-                                    onClick={() => setConfirmar({ titulo: 'Vaciar la vista previa', mensaje: 'Se quitarán todos los comprobantes cargados y volverás a la pantalla de subida. No se graba nada en el Registro de Compras.', ok: 'Sí, limpiar', tono: 'rojo', accion: limpiar })}>
-                                    <RefreshCw className="mr-2 h-4 w-4" /> Limpiar
-                                </Button>
-                                <Button variant="outline" onClick={() => correr(false)} disabled={!!cargando || filas.length === 0}>
-                                    {cargando?.startsWith('Simul') ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Eye className="mr-2 h-4 w-4" />} Simular (no graba)
-                                </Button>
-                                <Button disabled={!!cargando || bloqueaImportar}
-                                    onClick={() => setConfirmar({ titulo: 'Importar al Registro de Compras', mensaje: `Se grabarán ${filas.length - (c?.rechazos ?? 0)} comprobante(s) válido(s) en el Registro de Compras (cuenta ${cta}). Esta acción sí graba.`, ok: 'Sí, importar', tono: 'azul', accion: () => correr(true) })}>
-                                    {cargando === 'Importando…' ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <CheckCircle2 className="mr-2 h-4 w-4" />} Importar
-                                </Button>
-                            </div>
+                            {soloVista ? (
+                                <>
+                                    <span className="inline-flex items-center gap-1.5 rounded-full bg-sky-100 px-3 py-1 text-xs font-medium text-sky-800 ring-1 ring-sky-200 dark:bg-sky-950/50 dark:text-sky-200 dark:ring-sky-900">
+                                        <Eye className="h-3.5 w-3.5" /> Vista del histórico · solo lectura (no se puede volver a importar)
+                                    </span>
+                                    <Button className="ml-auto" variant="outline" onClick={limpiar} disabled={!!cargando}>
+                                        <X className="mr-2 h-4 w-4" /> Salir de la vista
+                                    </Button>
+                                </>
+                            ) : (
+                                <>
+                                    <span className="text-xs text-muted-foreground">
+                                        Cuenta de gasto: <b className="font-mono text-foreground">{cta}</b>
+                                        {ctaDesc && <span className="hidden sm:inline"> · {ctaDesc}</span>}
+                                    </span>
+                                    <div className="ml-auto flex flex-wrap gap-2">
+                                        <Button variant="outline" disabled={!!cargando}
+                                            onClick={() => setConfirmar({ titulo: 'Vaciar la vista previa', mensaje: 'Se quitarán todos los comprobantes cargados y volverás a la pantalla de subida. No se graba nada en el Registro de Compras.', ok: 'Sí, limpiar', tono: 'rojo', accion: limpiar })}>
+                                            <RefreshCw className="mr-2 h-4 w-4" /> Limpiar
+                                        </Button>
+                                        <Button variant="outline" onClick={() => correr(false)} disabled={!!cargando || filas.length === 0}>
+                                            {cargando?.startsWith('Simul') ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Eye className="mr-2 h-4 w-4" />} Simular (no graba)
+                                        </Button>
+                                        <Button disabled={!!cargando || bloqueaImportar}
+                                            onClick={() => { setMotivoTxt(''); setConfirmar({ titulo: 'Importar al Registro de Compras', mensaje: `Se grabarán ${filas.length - (c?.rechazos ?? 0)} comprobante(s) válido(s) en el Registro de Compras (cuenta ${cta}). Esta acción sí graba.`, ok: 'Sí, importar', tono: 'azul', pedirMotivo: true, accion: (m) => correr(true, m) }) }}>
+                                            {cargando === 'Importando…' ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <CheckCircle2 className="mr-2 h-4 w-4" />} Importar
+                                        </Button>
+                                    </div>
+                                </>
+                            )}
                         </div>
                     </div>
                 </>
@@ -389,9 +457,9 @@ export default function ImportarComprasSirePage() {
                                     </ul>
                                 </div>
                             )}
-                            {!resultado.grabado && (
+                            {!resultado.grabado && !soloVista && (
                                 <Button className="w-full" disabled={bloqueaImportar}
-                                    onClick={() => { setResultado(null); setConfirmar({ titulo: 'Importar al Registro de Compras', mensaje: `Se grabarán ${filas.length - (c?.rechazos ?? 0)} comprobante(s) válido(s) en el Registro de Compras (cuenta ${cta}). Esta acción sí graba.`, ok: 'Sí, importar', tono: 'azul', accion: () => correr(true) }) }}>
+                                    onClick={() => { setResultado(null); setMotivoTxt(''); setConfirmar({ titulo: 'Importar al Registro de Compras', mensaje: `Se grabarán ${filas.length - (c?.rechazos ?? 0)} comprobante(s) válido(s) en el Registro de Compras (cuenta ${cta}). Esta acción sí graba.`, ok: 'Sí, importar', tono: 'azul', pedirMotivo: true, accion: (m) => correr(true, m) }) }}>
                                     <CheckCircle2 className="mr-2 h-4 w-4" /> Importar ahora
                                 </Button>
                             )}
@@ -410,17 +478,109 @@ export default function ImportarComprasSirePage() {
                         </DialogTitle>
                         <DialogDescription className="text-sm">{confirmar?.mensaje}</DialogDescription>
                     </DialogHeader>
+                    {confirmar?.pedirMotivo && (
+                        <label className="mt-1 block text-xs">
+                            <span className="mb-1 block font-medium text-muted-foreground">Motivo / glosa <span className="opacity-60">(opcional, queda en el histórico)</span></span>
+                            <textarea value={motivoTxt} onChange={e => setMotivoTxt(e.target.value)} rows={2} maxLength={500}
+                                placeholder="Ej.: Carga de compras de noviembre 2026"
+                                className="w-full resize-none rounded-lg border bg-background px-2.5 py-1.5 text-sm outline-none focus:ring-2 focus:ring-blue-500/40" />
+                        </label>
+                    )}
                     <div className="mt-3 flex justify-end gap-2">
                         <Button variant="outline" onClick={() => setConfirmar(null)}>Cancelar</Button>
                         <Button
                             className={cn(confirmar?.tono === 'rojo' && 'bg-rose-600 text-white hover:bg-rose-700')}
-                            onClick={() => { const a = confirmar?.accion; setConfirmar(null); a?.() }}>
+                            onClick={() => { const a = confirmar?.accion; const m = confirmar?.pedirMotivo ? motivoTxt.trim() : undefined; setConfirmar(null); a?.(m || undefined) }}>
                             {confirmar?.ok}
                         </Button>
                     </div>
                 </DialogContent>
             </Dialog>
+
+            {/* Histórico de cargas · widget lateral (drawer) */}
+            {histOpen && (
+                <div className="fixed inset-0 z-40">
+                    <div className="absolute inset-0 bg-black/40 backdrop-blur-sm animate-in fade-in" onClick={() => setHistOpen(false)} />
+                    <aside className="absolute right-0 top-0 flex h-full w-full max-w-md flex-col border-l bg-background shadow-2xl ring-1 ring-black/10 duration-300 animate-in slide-in-from-right dark:ring-white/10">
+                        {/* cabecera del widget */}
+                        <div className="flex items-center gap-2 border-b bg-gradient-to-r from-indigo-600 via-blue-700 to-cyan-700 px-4 py-3 text-white">
+                            <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-white/15 ring-1 ring-white/20"><History className="h-4 w-4" /></span>
+                            <div className="min-w-0 flex-1">
+                                <h2 className="text-sm font-bold">Histórico de cargas</h2>
+                                <p className="text-[11px] text-blue-100">Cada importación guarda el archivo original · abre en modo lectura</p>
+                            </div>
+                            <button onClick={() => setHistOpen(false)} className="rounded-lg p-1.5 transition-colors hover:bg-white/15"><X className="h-4 w-4" /></button>
+                        </div>
+                        {/* contenido */}
+                        <div className="flex-1 overflow-auto overscroll-contain p-3 [scrollbar-width:thin]">
+                            {histCargando ? (
+                                <div className="flex flex-col items-center justify-center gap-2 py-16 text-muted-foreground">
+                                    <Loader2 className="h-6 w-6 animate-spin" /> <span className="text-sm">Cargando histórico…</span>
+                                </div>
+                            ) : histItems.length === 0 ? (
+                                <div className="flex flex-col items-center justify-center gap-2 py-16 text-center text-muted-foreground">
+                                    <History className="h-8 w-8 opacity-40" />
+                                    <p className="text-sm">Todavía no hay cargas registradas.</p>
+                                    <p className="text-xs">Al importar, la carga aparecerá aquí con su archivo.</p>
+                                </div>
+                            ) : (
+                                <ul className="space-y-3">
+                                    {histItems.map(it => <TarjetaHist key={it.id} it={it} onVer={() => verDesdeHistorial(it)} ocupado={histCargando} />)}
+                                </ul>
+                            )}
+                        </div>
+                    </aside>
+                </div>
+            )}
         </div>
+    )
+}
+
+// ------------------------------------------------ Tarjeta del histórico
+function TarjetaHist({ it, onVer, ocupado }: { it: HistItem; onVer: () => void; ocupado: boolean }) {
+    const esExcel = it.origen === 'xlsx' || it.origen === 'xls'
+    return (
+        <li className="group relative overflow-hidden rounded-xl border bg-card p-3 shadow-sm ring-1 ring-black/5 transition-shadow hover:shadow-md dark:ring-white/10">
+            <div className="flex items-start gap-2">
+                <span className={cn('flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-white shadow-sm',
+                    esExcel ? 'bg-gradient-to-br from-emerald-600 to-green-600 shadow-emerald-600/30' : 'bg-gradient-to-br from-blue-600 to-indigo-600 shadow-blue-600/30')}>
+                    {esExcel ? <Sheet className="h-4 w-4" /> : <FileType2 className="h-4 w-4" />}
+                </span>
+                <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-1.5">
+                        <span className={cn('rounded px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide',
+                            esExcel ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300' : 'bg-blue-100 text-blue-700 dark:bg-blue-950/60 dark:text-blue-300')}>
+                            {esExcel ? 'Excel' : 'TXT'}
+                        </span>
+                        {it.anio && <span className="text-[11px] text-muted-foreground">Ejercicio {it.anio}</span>}
+                    </div>
+                    <p className="mt-0.5 truncate text-sm font-semibold" title={it.nombre_archivo}>{it.nombre_archivo}</p>
+                </div>
+            </div>
+            {/* 3 datos */}
+            <div className="mt-2.5 grid grid-cols-3 gap-2 text-center">
+                <div className="rounded-lg bg-muted/50 py-1.5">
+                    <p className="flex items-center justify-center gap-1 text-sm font-bold tabular-nums"><Hash className="h-3 w-3 opacity-60" />{it.total_comprobantes}</p>
+                    <p className="text-[10px] text-muted-foreground">Comprob.</p>
+                </div>
+                <div className="rounded-lg bg-muted/50 py-1.5">
+                    <p className="text-sm font-bold tabular-nums">{soles(it.total_importe)}</p>
+                    <p className="text-[10px] text-muted-foreground">Importe</p>
+                </div>
+                <div className="rounded-lg bg-muted/50 py-1.5">
+                    <p className="font-mono text-sm font-bold">{it.cuenta_gasto ?? '—'}</p>
+                    <p className="text-[10px] text-muted-foreground">Cuenta</p>
+                </div>
+            </div>
+            {it.motivo && <p className="mt-2 rounded-lg bg-amber-50 px-2 py-1 text-[11px] text-amber-800 dark:bg-amber-950/30 dark:text-amber-200">“{it.motivo}”</p>}
+            <div className="mt-2 flex items-center justify-between gap-2 text-[11px] text-muted-foreground">
+                <span className="inline-flex min-w-0 items-center gap-1 truncate"><User className="h-3 w-3 shrink-0" /><span className="truncate">{it.usuario_crea ?? '—'}</span></span>
+                <span className="inline-flex shrink-0 items-center gap-1"><Clock className="h-3 w-3" />{fechaHora(it.fecha_crea)}</span>
+            </div>
+            <Button variant="outline" size="sm" className="mt-2.5 w-full" onClick={onVer} disabled={ocupado}>
+                <Eye className="mr-2 h-4 w-4" /> Ver (solo lectura)
+            </Button>
+        </li>
     )
 }
 

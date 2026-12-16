@@ -42,6 +42,38 @@ export interface Rechazo { stg_id: number; car_sire: string; nivel: 'RECHAZADO' 
 export interface Descuadre { car_sire: string; grupo: string; cargos: number; abonos: number }
 export interface Resultado { sesion: string; grabado: boolean; resumen: ResumenItem[]; rechazos: Rechazo[]; descuadres: Descuadre[] }
 
+/** Un registro del histórico de cargas (sin el binario). */
+export interface HistItem {
+    id: number; nombre_archivo: string; origen: 'txt' | 'xlsx' | 'xls'
+    total_comprobantes: number; total_importe: number | null; cuenta_gasto: string | null
+    anio: string | null; motivo: string | null; estado: string | null; archivo_bytes: number | null
+    id_usuario_crea: number | null; usuario_crea: string | null; fecha_crea: string | null
+    id_usuario_modifica: number | null; usuario_modifica: string | null; fecha_modifica: string | null
+}
+/** El binario (base64) de una carga del histórico, para volver a visualizar. */
+export interface HistArchivo { id: number; nombre_archivo: string; origen: string; mime: string | null; archivo_bytes: number | null; archivo_b64: string }
+/** Payload para registrar una carga en el histórico (tras importar). */
+export interface GuardarHistPayload {
+    sesion?: string; nombre: string; origen: 'txt' | 'xlsx' | 'xls'; mime?: string
+    total?: number; importe?: number; cuenta?: string; anio?: string | number; motivo?: string; archivoB64: string
+}
+
+/** Lee un File a base64 (sin el prefijo data:). Soporta binarios grandes por bloques. */
+export async function archivoABase64(f: File): Promise<string> {
+    const buf = new Uint8Array(await f.arrayBuffer())
+    let bin = ''
+    const CH = 0x8000
+    for (let i = 0; i < buf.length; i += CH) bin += String.fromCharCode(...buf.subarray(i, i + CH))
+    return btoa(bin)
+}
+/** Reconstruye un File desde base64 (para volver a cargar una carga del histórico). */
+export function base64AArchivo(b64: string, nombre: string, mime?: string): File {
+    const bin = atob(b64)
+    const buf = new Uint8Array(bin.length)
+    for (let i = 0; i < bin.length; i++) buf[i] = bin.charCodeAt(i)
+    return new File([buf], nombre, { type: mime || 'application/octet-stream' })
+}
+
 // ---- Lectura del archivo (POSICIÓN fija del esquema SIRE RCE; la cabecera solo se detecta y se salta) ----
 // 0-based, según el orden estándar de la propuesta SIRE (ver docs/sire_compras_import/mapeo_columnas.md).
 const POS = {
@@ -165,6 +197,24 @@ export const SireComprasService = {
     },
     async grabar(sesion: string, anio?: number, cta?: string): Promise<Resultado> {
         const { data } = await apiClient.post(ruta('/grabar'), { sesion, anio, cta }, { timeout: 300000 })
+        return data.data
+    },
+
+    // ---- Histórico de cargas ----
+    async guardarHistorial(p: GuardarHistPayload): Promise<{ id: number | null }> {
+        const { data } = await apiClient.post(ruta('/historial'), p, { timeout: 180000 })
+        return data.data
+    },
+    async listarHistorial(limite = 100): Promise<HistItem[]> {
+        const { data } = await apiClient.get(ruta('/historial'), { params: { limite } })
+        return data.data ?? []
+    },
+    async archivoHistorial(id: number): Promise<HistArchivo> {
+        const { data } = await apiClient.get(ruta(`/historial/${id}/archivo`))
+        return data.data
+    },
+    async editarHistorial(id: number, motivo: string): Promise<HistItem | null> {
+        const { data } = await apiClient.put(ruta(`/historial/${id}`), { motivo })
         return data.data
     },
 }
