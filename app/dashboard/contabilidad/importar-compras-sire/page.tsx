@@ -266,17 +266,25 @@ export default function ImportarComprasSirePage() {
                         <p className="flex items-center gap-1.5 text-xs text-amber-700 dark:text-amber-300"><AlertTriangle className="h-3.5 w-3.5" /> Resuelve o quita los {c?.rechazos} comprobante(s) con rechazo para poder importar.</p>
                     )}
 
-                    {/* Acciones */}
-                    <div className="flex flex-wrap items-center gap-2 border-t pt-3">
-                        <span className="text-xs text-muted-foreground">Cuenta de gasto: <b className="font-mono text-foreground">{cta}</b></span>
-                        <div className="ml-auto flex flex-wrap gap-2">
-                            <Button variant="outline" onClick={limpiar} disabled={!!cargando}><RefreshCw className="mr-2 h-4 w-4" /> Limpiar</Button>
-                            <Button variant="outline" onClick={() => correr(false)} disabled={!!cargando || filas.length === 0}>
-                                {cargando?.startsWith('Simul') ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Eye className="mr-2 h-4 w-4" />} Simular (no graba)
-                            </Button>
-                            <Button onClick={() => correr(true)} disabled={!!cargando || bloqueaImportar}>
-                                {cargando === 'Importando…' ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <CheckCircle2 className="mr-2 h-4 w-4" />} Importar
-                            </Button>
+                    {/* Acciones (barra flotante inferior) */}
+                    <div
+                        className="sticky bottom-0 z-20 -mx-4 border-t bg-background/85 px-4 py-3 shadow-[0_-4px_16px_-8px_rgba(0,0,0,0.25)] backdrop-blur supports-[backdrop-filter]:bg-background/70 sm:-mx-6 sm:px-6"
+                        style={{ paddingBottom: 'max(0.75rem, env(safe-area-inset-bottom, 0px))' }}
+                    >
+                        <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-2">
+                            <span className="text-xs text-muted-foreground">
+                                Cuenta de gasto: <b className="font-mono text-foreground">{cta}</b>
+                                {ctaDesc && <span className="hidden sm:inline"> · {ctaDesc}</span>}
+                            </span>
+                            <div className="ml-auto flex flex-wrap gap-2">
+                                <Button variant="outline" onClick={limpiar} disabled={!!cargando}><RefreshCw className="mr-2 h-4 w-4" /> Limpiar</Button>
+                                <Button variant="outline" onClick={() => correr(false)} disabled={!!cargando || filas.length === 0}>
+                                    {cargando?.startsWith('Simul') ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Eye className="mr-2 h-4 w-4" />} Simular (no graba)
+                                </Button>
+                                <Button onClick={() => correr(true)} disabled={!!cargando || bloqueaImportar}>
+                                    {cargando === 'Importando…' ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <CheckCircle2 className="mr-2 h-4 w-4" />} Importar
+                                </Button>
+                            </div>
                         </div>
                     </div>
                 </>
