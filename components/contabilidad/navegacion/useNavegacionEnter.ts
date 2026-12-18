@@ -193,6 +193,26 @@ export function useNavegacionEnter(ref: RefObject<HTMLElement | null>, opciones:
             }
         }
 
+        // Inputs de FECHA (type="date"): en Chrome el input segmentado se "come" el Enter antes de
+        // que burbujee al contenedor, así que no avanzaba a la casilla siguiente. Se captura el Enter
+        // en fase CAPTURE (antes del manejo nativo), se avanza igual que el resto y se frena la
+        // propagación para que el handler de burbuja no avance una segunda vez.
+        const alTeclearFecha = (e: KeyboardEvent) => {
+            if (e.key !== 'Enter' || e.isComposing) return
+            const el = e.target as HTMLElement
+            if (!(el instanceof HTMLInputElement) || el.type !== 'date') return
+            if (!cont.contains(el) || !esEditable(el)) return
+            if (e.altKey || e.ctrlKey || e.metaKey) return
+            e.preventDefault()
+            e.stopPropagation()
+            const { lista, i, destino } = siguienteDe(el, e.shiftKey ? -1 : 1)
+            if (destino) { enfocar(destino); return }
+            if (!e.shiftKey && i === lista.length - 1 && el.closest('tbody tr') && opts.current.alFinal) {
+                const filasAntes = cont.querySelectorAll('tbody tr').length
+                if (opts.current.alFinal()) enfocarNuevaLinea(filasAntes)
+            }
+        }
+
         // Se eligió un valor en la lista (Enter o clic en una opción): pasar a la casilla siguiente
         const alElegirEnLista = (e: Event) => {
             if (pendiente === null) return
@@ -300,6 +320,7 @@ export function useNavegacionEnter(ref: RefObject<HTMLElement | null>, opciones:
             }, 60)
         }
 
+        document.addEventListener('keydown', alTeclearFecha, true)
         cont.addEventListener('keydown', alTeclear)
         cont.addEventListener('keydown', alAbrirSelect)
         cont.addEventListener('change', alCambiarSelect)
@@ -313,6 +334,7 @@ export function useNavegacionEnter(ref: RefObject<HTMLElement | null>, opciones:
         document.addEventListener('keydown', alEscape, true)
         document.addEventListener('mousedown', alClic, true)
         return () => {
+            document.removeEventListener('keydown', alTeclearFecha, true)
             cont.removeEventListener('keydown', alTeclear)
             cont.removeEventListener('keydown', alAbrirSelect)
             cont.removeEventListener('change', alCambiarSelect)
