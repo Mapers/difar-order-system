@@ -4,8 +4,14 @@
 **Origen Access:** pestaña *INFORMES DE VENDEDORES* › botón **DocEmitidos**.
 
 ## Qué es
-Nueva pantalla que lista los documentos emitidos (facturas, boletas y notas de
-crédito) por un vendedor en un rango de fechas, con export a PDF y Excel.
+Pantalla del reporte Access **DocEmitidos › Documentos1** ("Documentos emitidos por
+vendedor"): lista los documentos emitidos por un vendedor en un rango de fechas, cada
+uno con **provisión, amortización y saldo** (S/ y US$), agrupados por cliente y solo
+los que tienen saldo ≠ 0. Con export a PDF y Excel.
+
+> **Corrección:** la 1ª versión mostraba Fecha/Tipo/Serie/Número/Cliente leyendo
+> `guia remision encabezado` (data histórica, sin movimiento actual). Se corrigió a
+> la lógica real (tabla `kardex clientes`, con saldos). Ver doc del backend.
 
 ## Ubicación
 - Menú: **Reportes › Ventas › Documentos Emitidos** (primero del grupo Ventas;
@@ -33,7 +39,9 @@ componentes presentacionales y la misma estructura de tarjeta/cabecera/tabla:
 - `components/contabilidad/informes/AvisoInforme` y `formato` (`fmtFecha`).
 
 El filtro propio (selector de vendedor + rango de fechas) va en la cabecera, al
-estilo de `FiltrosPeriodo`. Columnas: Fecha, Tipo, Serie, Número, Cliente.
+estilo de `FiltrosPeriodo`. Columnas: **Cliente, Emisión, Vcto, Doc, Nro Doc, Mon,
+Provisión, Amortización, Saldo** (las 3 de monto con total al pie, en S/). KPIs:
+Documentos y Saldo total.
 
 ## Datos
 - Vendedores: `GET /usuarios/listar/vendedores`.

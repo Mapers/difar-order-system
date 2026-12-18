@@ -25,11 +25,15 @@ import { fmtFecha } from '@/components/contabilidad/informes/formato'
 interface Vendedor { Codigo_Vend: string; Nombres?: string; Apellidos?: string; Estado?: string }
 
 const COLUMNAS: ColumnaInforme[] = [
-    { campo: 'Fecha', titulo: 'Fecha', tipo: 'fecha' },
-    { campo: 'TipoDoc', titulo: 'Tipo', tipo: 'mono' },
-    { campo: 'Serie', titulo: 'Serie', tipo: 'mono', movil: 'titulo' },
-    { campo: 'Numero', titulo: 'Número', tipo: 'mono', movil: 'titulo' },
-    { campo: 'Cliente', titulo: 'Cliente', tipo: 'texto', movil: 'subtitulo' },
+    { campo: 'Cliente', titulo: 'Cliente', tipo: 'texto', movil: 'titulo' },
+    { campo: 'Fecha', titulo: 'Emisión', tipo: 'fecha' },
+    { campo: 'FechaVcto', titulo: 'Vcto', tipo: 'fecha' },
+    { campo: 'Documento', titulo: 'Doc', tipo: 'mono' },
+    { campo: 'NroDoc', titulo: 'Nro Doc', tipo: 'mono', movil: 'subtitulo' },
+    { campo: 'Moneda', titulo: 'Mon', tipo: 'mono' },
+    { campo: 'Provision', titulo: 'Provisión', tipo: 'monto', total: true },
+    { campo: 'Amortizacion', titulo: 'Amortización', tipo: 'monto', total: true },
+    { campo: 'Saldo', titulo: 'Saldo', tipo: 'monto', total: true, movil: 'importe' },
 ]
 
 const hoy = () => new Date().toISOString().slice(0, 10)
@@ -75,14 +79,18 @@ export default function DocsEmitidosVendedorPage() {
 
     const periodo = `Del ${fmtFecha(desde)} al ${fmtFecha(hasta)}${vendSel ? ` · ${nombreVend(vendSel)}` : ''}`
     const nombreArchivo = ['docs-emitidos', vendedor, desde, hasta].filter(Boolean).join('_')
-    const kpis = filas ? [{ t: 'Documentos', v: filas.length.toLocaleString('en-US') }] : []
+    const totalSaldo = filas ? filas.reduce((a, f) => a + Number(f.Saldo || 0), 0) : 0
+    const kpis = filas ? [
+        { t: 'Documentos', v: filas.length.toLocaleString('en-US') },
+        { t: 'Saldo total', v: 'S/ ' + totalSaldo.toLocaleString('es-PE', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) },
+    ] : []
 
     return (
         <div className="grid grid-cols-1 gap-6 p-0 md:p-2">
             <div className="flex flex-col gap-2">
                 <h1 className="text-2xl md:text-3xl font-bold tracking-tight text-foreground">Documentos Emitidos por Vendedor</h1>
                 <p className="text-sm md:text-base text-muted-foreground">
-                    Documentos emitidos (facturas, boletas y notas de crédito) por vendedor en un rango de fechas.
+                    Documentos emitidos por vendedor en un rango de fechas, con su provisión, amortización y saldo pendiente (S/) — agrupados por cliente, solo los que tienen saldo.
                 </p>
             </div>
 
@@ -146,9 +154,9 @@ export default function DocsEmitidosVendedorPage() {
 
                         <div className="flex items-end gap-2 md:ml-auto">
                             <ExportarPdfInforme titulo="Documentos Emitidos por Vendedor" subtitulo={periodo}
-                                                nombreArchivo={nombreArchivo} columnas={COLUMNAS} filas={filas} />
+                                                nombreArchivo={nombreArchivo} columnas={COLUMNAS} filas={filas} moneda="S/" />
                             <ExportarExcelInforme titulo="Documentos Emitidos por Vendedor" subtitulo={periodo}
-                                                  nombreArchivo={nombreArchivo} columnas={COLUMNAS} filas={filas} />
+                                                  nombreArchivo={nombreArchivo} columnas={COLUMNAS} filas={filas} moneda="S/" />
                         </div>
                     </div>
 
@@ -176,7 +184,7 @@ export default function DocsEmitidosVendedorPage() {
                                 ? <p className="px-4 pb-8 pt-2 text-center text-sm text-muted-foreground">No hay documentos para {periodo}.</p>
                                 : <div className="border-t border-border">
                                     <p className="px-4 py-1.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground bg-muted/40 border-b">{periodo}</p>
-                                    <TablaInforme columnas={COLUMNAS} filas={filas} sinTotal />
+                                    <TablaInforme columnas={COLUMNAS} filas={filas} moneda="S/" />
                                 </div>}
                         </>
                     )}
