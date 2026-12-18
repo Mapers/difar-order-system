@@ -4,7 +4,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react'
 import {
     AlertTriangle, CheckCircle2, ChevronDown, Eye, Landmark, Loader2, Pencil, RefreshCw,
     Save, Search, Trash2, UploadCloud, X, ShieldCheck, FileText, Building2,
-    History, Clock, User, Hash, Sheet, FileType2,
+    History, Clock, User, Hash, Sheet, FileType2, Ban,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
@@ -15,12 +15,16 @@ import {
     CuentaOpcion, FilaPreview, HistItem, Preview, ProveedorOpcion, Resultado, SireComprasService,
     archivoABase64, base64AArchivo, leerArchivoSireCompras,
 } from '@/app/services/contabilidad/SireComprasService'
+import { ProgresoImportarSire, EstadoProgresoSire, FilaProgresoSire } from './ProgresoImportarSire'
 
 const soles = (v: unknown) => `S/ ${Number(v ?? 0).toLocaleString('es-PE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
 const dmy = (v: unknown) => { if (!v) return ''; const s = String(v).slice(0, 10); return `${s.slice(8, 10)}/${s.slice(5, 7)}/${s.slice(0, 4)}` }
 const fechaHora = (v: unknown) => { if (!v) return ''; const s = String(v); const t = s.slice(11, 16); return `${dmy(s)}${t ? ` ${t}` : ''}` }
 const TIPO: Record<string, string> = { '01': 'FAC', '03': 'BOL', '07': 'NC', '08': 'ND', '14': 'REC', '50': 'DUA' }
 const nivelDe = (f: FilaPreview): 'rechazo' | 'aviso' | 'ok' => (f.motivo_rechazo ? 'rechazo' : f.aviso ? 'aviso' : 'ok')
+// Un aviso de "ya registrado" significa que el motor lo SALTA al grabar (NOT EXISTS): no se graba.
+// Los demás avisos sí se graban. Solo este tipo lleva el badge "No se grabará".
+const seOmite = (f: FilaPreview): boolean => /ya registrad/i.test(f.aviso ?? '')
 
 type EditState = { fila: FilaPreview; campos: Record<string, string> } | null
 
@@ -43,6 +47,8 @@ export default function ImportarComprasSirePage() {
     const [histItems, setHistItems] = useState<HistItem[]>([])
     const [histCargando, setHistCargando] = useState(false)
     const [motivoTxt, setMotivoTxt] = useState('')
+    // Progreso de la importación (ventana animada con los pasos reales del motor)
+    const [progreso, setProgreso] = useState<EstadoProgresoSire | null>(null)
     const input = useRef<HTMLInputElement>(null)
 
     const c = preview?.contadores
@@ -67,6 +73,19 @@ export default function ImportarComprasSirePage() {
         return fs
     }, [filas, filtro, busca])
     const totalVistas = useMemo(() => vistas.reduce((s, f) => s + Number(f.total ?? 0), 0), [vistas])
+
+    // Comprobantes que entran a la importación (todo menos los rechazados), para la ventana de progreso.
+    const filasProgreso = useMemo<FilaProgresoSire[]>(() => filas
+        .filter(f => !f.motivo_rechazo)
+        .map(f => ({
+            id:        Number(f.stg_id),
+            tipo:      String(f.tipo_doc ?? ''),
+            doc:       `${f.serie}-${f.nro}`,
+            proveedor: f.razon_prov ?? f.ruc_prov ?? '—',
+            importe:   Number(f.total ?? 0),
+            omite:     seOmite(f),
+        })), [filas])
+    const omitidosCount = useMemo(() => filas.filter(seOmite).length, [filas])
 
     const tomarArchivo = async (f: File | undefined) => {
         if (!f) return
@@ -142,12 +161,14 @@ export default function ImportarComprasSirePage() {
     const correr = async (grabar: boolean, motivo?: string) => {
         if (!preview || soloVista) return
         setCargando(grabar ? 'Importando…' : 'Simulando (no graba)…')
+        if (grabar) setProgreso({ fase: 'grabando' })
         try {
             const r = grabar ? await SireComprasService.grabar(preview.sesion, anioEjercicio(), cta)
                 : await SireComprasService.simular(preview.sesion, anioEjercicio(), cta)
             setResultado(r)
             if (grabar) {
-                toast({ title: 'Importación realizada', description: 'Los comprobantes se grabaron.', variant: 'success' })
+                const grabados = Math.max(0, filasProgreso.length - omitidosCount)
+                setProgreso({ fase: 'listo', grabados, omitidos: omitidosCount })
                 // Registrar la carga en el histórico (binario + autoría + motivo). No bloquea la importación.
                 if (archivoInfo) {
                     SireComprasService.guardarHistorial({
@@ -156,8 +177,11 @@ export default function ImportarComprasSirePage() {
                     }).catch(() => { /* el histórico no debe afectar la importación */ })
                 }
             }
-        } catch (e) { toast({ title: grabar ? 'No se pudo importar' : 'No se pudo simular', description: await textoError(e, 'Inténtalo de nuevo.'), variant: 'error' }) }
-        finally { setCargando(null) }
+        } catch (e) {
+            const msg = await textoError(e, 'Inténtalo de nuevo.')
+            if (grabar) setProgreso({ fase: 'error', mensaje: msg })
+            else toast({ title: 'No se pudo simular', description: msg, variant: 'error' })
+        } finally { setCargando(null) }
     }
 
     return (
@@ -293,6 +317,12 @@ export default function ImportarComprasSirePage() {
                                                 <div className="flex items-center gap-2">
                                                     <span className="rounded bg-muted px-1.5 py-0.5 text-[10px] font-bold">{TIPO[String(f.tipo_doc ?? '')] ?? f.tipo_doc}</span>
                                                     <span className="font-mono font-semibold">{f.serie}-{f.nro}</span>
+                                                    {seOmite(f) && (
+                                                        <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-semibold text-amber-700 ring-1 ring-amber-300 dark:bg-amber-950/40 dark:text-amber-300 dark:ring-amber-800"
+                                                              title="Ya está registrado; al importar se omite (no se duplica, igual que el Access)">
+                                                            <Ban className="h-3 w-3" /> No se grabará
+                                                        </span>
+                                                    )}
                                                 </div>
                                                 {(f.motivo_rechazo || f.aviso) && (
                                                     <p className={cn('mt-0.5 text-[11px]', f.motivo_rechazo ? 'text-rose-600 dark:text-rose-400' : 'text-amber-600 dark:text-amber-400')}>
@@ -412,7 +442,16 @@ export default function ImportarComprasSirePage() {
             </Dialog>
 
             {/* Modal de resultado */}
-            <Dialog open={!!resultado} onOpenChange={o => { if (!o) setResultado(null) }}>
+            {/* Ventana de progreso de la importación (pasos reales del motor + comprobantes) */}
+            <ProgresoImportarSire
+                abierto={!!progreso}
+                filas={filasProgreso}
+                estado={progreso ?? { fase: 'grabando' }}
+                onCerrar={() => setProgreso(null)}
+            />
+
+            {/* El resumen detallado aparece recién al cerrar la ventana de progreso */}
+            <Dialog open={!!resultado && !progreso} onOpenChange={o => { if (!o) setResultado(null) }}>
                 <DialogContent className="max-h-[90vh] max-w-2xl overflow-y-auto">
                     <DialogHeader>
                         <DialogTitle className="flex items-center gap-2 text-base">
