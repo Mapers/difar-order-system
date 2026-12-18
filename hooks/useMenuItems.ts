@@ -50,6 +50,7 @@ const GRUPOS_REPORTES: { id: string; titulo: string; icono: NavIcon; rutas: stri
   {
     id: "reportes-ventas", titulo: "Ventas", icono: ShoppingCart,
     rutas: [
+      "/dashboard/reportes/doc-emitidos",
       "/dashboard/reportes/ventas-totales",
       "/dashboard/reportes/informe-laboratorio-vendedor",
       "/dashboard/reportes/metas",
