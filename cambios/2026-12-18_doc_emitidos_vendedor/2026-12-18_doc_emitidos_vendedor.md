@@ -39,9 +39,15 @@ componentes presentacionales y la misma estructura de tarjeta/cabecera/tabla:
 - `components/contabilidad/informes/AvisoInforme` y `formato` (`fmtFecha`).
 
 El filtro propio (selector de vendedor + rango de fechas) va en la cabecera, al
-estilo de `FiltrosPeriodo`. Columnas: **Cliente, Emisión, Vcto, Doc, Nro Doc, Mon,
-Provisión, Amortización, Saldo** (las 3 de monto con total al pie, en S/). KPIs:
-Documentos y Saldo total.
+estilo de `FiltrosPeriodo`.
+
+**Agrupado por cliente** (vía `grupos`/`GrupoInforme`, igual que los reportes Access),
+tanto en la tabla web como en el PDF y el Excel:
+- Cabecera de grupo: `RUC  Nombre - Razón Social · Zona · Tel · Dirección`.
+- Filas: **Emisión, Vcto, Doc, Nro Doc, M, Provisión, Amortización, Saldo S/., Saldo US$**.
+- **Subtotal por cliente** y **total general** al pie (las de monto con total).
+
+KPIs: Documentos y Saldo total (S/).
 
 ## Datos
 - Vendedores: `GET /usuarios/listar/vendedores`.

@@ -9,7 +9,7 @@ import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, Command
 import { cn } from '@/lib/utils'
 import apiClient from '@/app/api/client'
 import { toast } from '@/app/hooks/useToast'
-import { ColumnaInforme, FilaInforme } from '@/app/types/informes-contables-types'
+import { ColumnaInforme, FilaInforme, GrupoInforme } from '@/app/types/informes-contables-types'
 import { TablaInforme } from '@/components/contabilidad/informes/TablaInforme'
 import { ExportarExcelInforme } from '@/components/contabilidad/informes/ExportarExcelInforme'
 import { ExportarPdfInforme } from '@/components/contabilidad/informes/ExportarPdfInforme'
@@ -24,17 +24,40 @@ import { fmtFecha } from '@/components/contabilidad/informes/formato'
 
 interface Vendedor { Codigo_Vend: string; Nombres?: string; Apellidos?: string; Estado?: string }
 
+// Columnas de las filas (igual que el Access; el cliente va en la cabecera del grupo).
 const COLUMNAS: ColumnaInforme[] = [
-    { campo: 'Cliente', titulo: 'Cliente', tipo: 'texto', movil: 'titulo' },
     { campo: 'Fecha', titulo: 'Emisión', tipo: 'fecha' },
     { campo: 'FechaVcto', titulo: 'Vcto', tipo: 'fecha' },
-    { campo: 'Documento', titulo: 'Doc', tipo: 'mono' },
+    { campo: 'Documento', titulo: 'Doc', tipo: 'mono', movil: 'titulo' },
     { campo: 'NroDoc', titulo: 'Nro Doc', tipo: 'mono', movil: 'subtitulo' },
-    { campo: 'Moneda', titulo: 'Mon', tipo: 'mono' },
-    { campo: 'Provision', titulo: 'Provisión', tipo: 'monto', total: true },
-    { campo: 'Amortizacion', titulo: 'Amortización', tipo: 'monto', total: true },
-    { campo: 'Saldo', titulo: 'Saldo', tipo: 'monto', total: true, movil: 'importe' },
+    { campo: 'Moneda', titulo: 'M', tipo: 'mono' },
+    { campo: 'Provision', titulo: 'Provisión', tipo: 'monto', total: true, moneda: '' },
+    { campo: 'Amortizacion', titulo: 'Amortización', tipo: 'monto', total: true, moneda: '' },
+    { campo: 'SaldoSoles', titulo: 'Saldo S/.', tipo: 'monto', total: true, moneda: '', movil: 'importe' },
+    { campo: 'SaldoDolares', titulo: 'Saldo US$', tipo: 'monto', total: true, moneda: '' },
 ]
+
+const suma = (fs: FilaInforme[], campo: string) =>
+    Math.round(fs.reduce((a, f) => a + Number(f[campo] || 0), 0) * 100) / 100
+
+// Agrupación por cliente (cabecera RUC/Nombre/Zona/Teléfono/Dirección + subtotal), como el Access.
+const GRUPO_CLIENTE: GrupoInforme = {
+    clave: f => String(f.CodigoClie ?? ''),
+    titulo: f => {
+        const rs = f.RazonSocial && f.RazonSocial !== f.Cliente ? ` - ${f.RazonSocial}` : ''
+        const zona = f.Zona ? `  ·  Zona: ${f.Zona}` : ''
+        const tel = f.Telefono ? `  ·  Tel: ${f.Telefono}` : ''
+        const dir = f.Direccion ? `  ·  ${f.Direccion}` : ''
+        return `${f.RUC ?? ''}  ${f.Cliente ?? ''}${rs}${zona}${tel}${dir}`
+    },
+    subtotal: fs => ({
+        texto: 'Subtotal cliente',
+        valores: {
+            Provision: suma(fs, 'Provision'), Amortizacion: suma(fs, 'Amortizacion'),
+            SaldoSoles: suma(fs, 'SaldoSoles'), SaldoDolares: suma(fs, 'SaldoDolares'),
+        },
+    }),
+}
 
 const hoy = () => new Date().toISOString().slice(0, 10)
 const inicioMes = () => { const d = new Date(); return new Date(d.getFullYear(), d.getMonth(), 1).toISOString().slice(0, 10) }
@@ -79,7 +102,7 @@ export default function DocsEmitidosVendedorPage() {
 
     const periodo = `Del ${fmtFecha(desde)} al ${fmtFecha(hasta)}${vendSel ? ` · ${nombreVend(vendSel)}` : ''}`
     const nombreArchivo = ['docs-emitidos', vendedor, desde, hasta].filter(Boolean).join('_')
-    const totalSaldo = filas ? filas.reduce((a, f) => a + Number(f.Saldo || 0), 0) : 0
+    const totalSaldo = filas ? filas.reduce((a, f) => a + Number(f.SaldoSoles || 0), 0) : 0
     const kpis = filas ? [
         { t: 'Documentos', v: filas.length.toLocaleString('en-US') },
         { t: 'Saldo total', v: 'S/ ' + totalSaldo.toLocaleString('es-PE', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) },
@@ -154,9 +177,9 @@ export default function DocsEmitidosVendedorPage() {
 
                         <div className="flex items-end gap-2 md:ml-auto">
                             <ExportarPdfInforme titulo="Documentos Emitidos por Vendedor" subtitulo={periodo}
-                                                nombreArchivo={nombreArchivo} columnas={COLUMNAS} filas={filas} moneda="S/" />
+                                                nombreArchivo={nombreArchivo} columnas={COLUMNAS} filas={filas} moneda="S/" grupos={[GRUPO_CLIENTE]} />
                             <ExportarExcelInforme titulo="Documentos Emitidos por Vendedor" subtitulo={periodo}
-                                                  nombreArchivo={nombreArchivo} columnas={COLUMNAS} filas={filas} moneda="S/" />
+                                                  nombreArchivo={nombreArchivo} columnas={COLUMNAS} filas={filas} moneda="S/" grupos={[GRUPO_CLIENTE]} />
                         </div>
                     </div>
 
@@ -184,7 +207,7 @@ export default function DocsEmitidosVendedorPage() {
                                 ? <p className="px-4 pb-8 pt-2 text-center text-sm text-muted-foreground">No hay documentos para {periodo}.</p>
                                 : <div className="border-t border-border">
                                     <p className="px-4 py-1.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground bg-muted/40 border-b">{periodo}</p>
-                                    <TablaInforme columnas={COLUMNAS} filas={filas} moneda="S/" />
+                                    <TablaInforme columnas={COLUMNAS} filas={filas} moneda="S/" grupos={[GRUPO_CLIENTE]} />
                                 </div>}
                         </>
                     )}
