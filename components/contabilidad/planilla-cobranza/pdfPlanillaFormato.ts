@@ -133,9 +133,9 @@ interface DepositoFila {
     nota:      string          // segunda línea pequeña: anticipo, saldo a favor, sin aplicar
 }
 
-/** Nombre corto del excedente de un voucher: sin aplicar (vendedor), redondeo (cta 7590102) o anticipo (cta 122). */
+/** Nombre corto del excedente de un voucher: sin aplicar (vendedor), no aplicable (cta 7590102) o anticipo (cta 122). */
 const nombreExcedente = (v: VoucherConciliado) => v.estado === 'diferencia_vendedor' ? 'sin aplicar'
-    : v.estado === 'redondeo_registrado' || v.estado === 'redondeo_pendiente' ? 'redondeo' : 'anticipo'
+    : v.estado === 'no_aplicable_registrado' || v.estado === 'no_aplicable_pendiente' ? 'no aplicable' : 'anticipo'
 
 function depositosPorRegistro(detalle: PlanillaDetalle[], c?: ConciliacionPlanilla): Map<number, DepositoFila> {
     const mapa = new Map<number, DepositoFila>()
@@ -355,6 +355,7 @@ export async function construirPdfPlanilla(
             const t = conciliacion.totales
             const partes = [`Aplicado a facturas S/ ${monto(t.aplicadoVoucher) || '0.00'}`]
             if (t.anticipos > 0.004) partes.push(`Anticipos (cta 122) S/ ${monto(t.anticipos)}`)
+            if (t.noAplicables > 0.004) partes.push(`No aplicable (cta 7590102) S/ ${monto(t.noAplicables)}`)
             if (t.diferencias > 0.004) partes.push(`Sin aplicar S/ ${monto(t.diferencias)}`)
             texto(page, fuentes.negrita, `TOTAL DEPOSITADO (VOUCHERS): S/ ${monto(t.depositado) || '0.00'}`, M, y - 10, 300, 8, 'left', acento)
             texto(page, fuentes.normal, `= ${partes.join(' + ')}`, M, y - 20, 300, 7, 'left', NEGRO)
@@ -366,7 +367,8 @@ export async function construirPdfPlanilla(
         const anchoObs = 430
         redondeado(page, M, y - altoObs, anchoObs, altoObs, { borde: LINEA })
         page.drawText('OBSERVACIONES', { x: M + 4, y: y - 11, size: 7.5, font: fuentes.negrita, color: acento })
-        const obs = [planilla.observacion_admin, op.nota].filter(Boolean).join(' · ')
+        // La observación del vendedor para Contabilidad (excedentes no aplicables) va primero.
+        const obs = [conciliacion?.observacionContable?.observacion, planilla.observacion_admin, op.nota].filter(Boolean).join(' · ')
         const lineas = partir(sanitizarPdf(obs), fuentes.normal, 8, anchoObs - 10).slice(0, 4)
         lineas.forEach((l, i) => page.drawText(l, { x: M + 5, y: y - 24 - i * 10, size: 8, font: fuentes.normal, color: NEGRO }))
 
@@ -445,14 +447,14 @@ function dibujarConciliacion(pdf: PDFDocument, f: Fuentes, planilla: PlanillaCab
         v.lineas.forEach(l => fila([l.cliente, l.documento, monto(l.importe) || '0.00', 'Aplicado a la factura'], { sangria: 12 }))
         if (!ajeno && v.excedente > 0.004) {
             const vendedor = v.estado === 'diferencia_vendedor'
-            const redondeo = v.estado === 'redondeo_registrado' || v.estado === 'redondeo_pendiente'
+            const redondeo = v.estado === 'no_aplicable_registrado' || v.estado === 'no_aplicable_pendiente'
             const doc = redondeo ? `Cta ${v.redondeo?.cuenta ?? '7590102'}`
                 : v.anticipo?.documento ?? (vendedor ? '' : `13 OP-${Number(v.numero_operacion) || v.numero_operacion}`)
             const obs = vendedor ? 'REVISAR: el depósito del vendedor debe cubrir solo cobros'
-                : redondeo ? `Redondeo del depósito: Ingresos por redondeo${v.estado === 'redondeo_pendiente' ? ' (al aceptar en Libro Caja)' : ' registrado'}`
+                : redondeo ? `No aplicable (redondeo del depósito): Ingresos por redondeo${v.estado === 'no_aplicable_pendiente' ? ' (al aceptar en Libro Caja)' : ' registrado'}`
                 : v.anticipo ? `Anticipo cta 122 registrado${v.anticipo.usado > 0.004 ? ` · usado ${monto(v.anticipo.usado)}` : ''} · disponible ${monto(v.anticipo.disponible) || '0.00'}`
                 : 'Anticipo cta 122: se registra al aceptar en Libro Caja'
-            fila([vendedor ? 'Sin aplicar' : redondeo ? 'Redondeo (observación para Contabilidad)' : `Saldo a favor de ${v.nombre_cliente ?? 'el cliente'}`, doc, monto(v.excedente), obs],
+            fila([vendedor ? 'Sin aplicar' : redondeo ? 'Excedente no aplicable' : `Saldo a favor de ${v.nombre_cliente ?? 'el cliente'}`, doc, monto(v.excedente), obs],
                  { sangria: 12, color: vendedor ? ROJO : VERDE, negrita: true })
         }
         if (!ajeno && v.importe !== null) {
@@ -478,7 +480,7 @@ function dibujarConciliacion(pdf: PDFDocument, f: Fuentes, planilla: PlanillaCab
         ['TOTAL DEPOSITADO (VOUCHERS)', t.depositado, acento],
         ['Aplicado a facturas', t.aplicadoVoucher, NEGRO],
         ...(t.anticipos > 0.004 ? [['Anticipos de clientes generados (cta 122)', t.anticipos, VERDE] as [string, number, RGB]] : []),
-        ...(t.redondeos > 0.004 ? [['Redondeos de depósitos (cta 7590102)', t.redondeos, VERDE] as [string, number, RGB]] : []),
+        ...(t.noAplicables > 0.004 ? [['Excedente no aplicable (cta 7590102)', t.noAplicables, VERDE] as [string, number, RGB]] : []),
         ...(t.diferencias > 0.004 ? [['Sin aplicar (revisar)', t.diferencias, ROJO] as [string, number, RGB]] : []),
     ]
     const extra: string[] = []
@@ -496,7 +498,7 @@ function dibujarConciliacion(pdf: PDFDocument, f: Fuentes, planilla: PlanillaCab
     })
     const yc = y - 26 - filas.length * 13
     const cuadra = Math.abs(t.descuadre) < 0.005
-    texto(page!, f.negrita, cuadra ? `Cuadra: depositado = aplicado + anticipos${t.redondeos > 0.004 ? ' + redondeos' : ''}` : `Descuadre: S/ ${monto(t.descuadre)}`,
+    texto(page!, f.negrita, cuadra ? `Cuadra: depositado = aplicado + anticipos${t.noAplicables > 0.004 ? ' + no aplicables' : ''}` : `Descuadre: S/ ${monto(t.descuadre)}`,
           x + 6, yc, 318, 7.5, 'left', cuadra ? VERDE : ROJO)
     if (extra.length)
         texto(page!, f.normal, `Total cobrado S/ ${monto(t.cobrado) || '0.00'} incluye ${extra.join(' y ')}`, x + 6, yc - 12, 318, 6.5, 'left', LINEA)

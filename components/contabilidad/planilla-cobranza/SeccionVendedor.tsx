@@ -33,6 +33,8 @@ import {
     ZonaOption
 } from "@/app/types/planilla-types";
 import {errorMontosPlanilla, fmtFecha, fmtMoney, fmtRel, totalDocumentos} from "@/lib/planilla.helper";
+import { observacionPorDefecto, ReglaExcedente, SobranteDeposito, sobrantesAlEnviar } from '@/lib/conciliacionPlanilla'
+import { InfoDepositos, obtenerInfoDepositos } from '@/components/contabilidad/planilla-cobranza/DepositosPlanilla'
 import ZonaCombobox from "@/components/contabilidad/planilla-cobranza/ZonaComboBox";
 import MiniTabla from "@/components/contabilidad/planilla-cobranza/Minitabla";
 import {useAuth} from "@/context/authContext";
@@ -320,7 +322,7 @@ interface Props {
     onAgregarDetalle:     (id: number, reg: NuevoDetalle, vouchers: File[], opciones?: { silencioso?: boolean }) => Promise<any>
     onRecargarDetalle:    (id: number) => Promise<any>
     onEliminarDetalle:    (id_planilla: number, id_detalle: number) => void
-    onEnviarPlanilla:     (id: number, v: VendedorInfo) => Promise<any>
+    onEnviarPlanilla:     (id: number, v: VendedorInfo, decision?: { excedentes_no_aplicables: number[]; observacion_contabilidad: string } | null) => Promise<any>
     misPlanillas:         PlanillaCabecera[]
     loadingMisPlanillas:  boolean
     onFetchMisPlanillas:  (params: { id_vendedor: number | string; estado?: string; fecha_desde?: string; fecha_hasta?: string }) => void
@@ -936,12 +938,40 @@ export default function SeccionVendedor({
     const cobradoN = num(formReg.importe_cobrado)
     const difiereImporte = !!voucher && sumaVoucher > 0 && cobradoN > 0 && Math.abs(cobradoN - sumaVoucher) > 0.009
 
-    const handleSolicitar = () => {
+    // Sobrantes de los depósitos al enviar (regla 18/12/2026): los del vendedor de hasta S/ 0.50 van como excedente no
+    // aplicable; los del cliente los decide el vendedor (saldo a favor o no aplicable). Va una observación por defecto.
+    const [envio, setEnvio] = useState<{ declarables: SobranteDeposito[]; regla: ReglaExcedente | null } | null>(null)
+    const [clienteNoAplicable, setClienteNoAplicable] = useState<number[]>([])
+    const [obsContable, setObsContable] = useState('')
+    const [obsEditada, setObsEditada] = useState(false)
+    const declarados = (envio?.declarables ?? []).filter(x => !x.delCliente || clienteNoAplicable.includes(x.id_deposito))
+    const totalNoAplicable = Math.round(declarados.reduce((s, x) => s + Math.round(x.saldo * 100), 0)) / 100
+    useEffect(() => {
+        if (!obsEditada) setObsContable(declarados.length ? observacionPorDefecto(declarados, envio?.regla?.cuenta) : '')
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [envio, clienteNoAplicable, obsEditada])
+
+    const handleSolicitar = async () => {
         if (!planillaActiva) return
         if (detalle.length === 0) {
             toast({ title: 'Sin registros', description: 'Agrega al menos un registro antes de enviar.', variant: 'warning' })
             return
         }
+        let info: InfoDepositos | null = null
+        try { info = await obtenerInfoDepositos(planillaActiva.id_planilla) } catch { /* el servidor vuelve a revisar al enviar */ }
+        const { pendientes, declarables } = info ? sobrantesAlEnviar(planillaActiva.id_planilla, info.depositos, info.regla) : { pendientes: [], declarables: [] }
+        if (pendientes.length) {
+            toast({
+                title: 'Falta aplicar saldo',
+                description: `${pendientes.map(x => `Op. ${x.operacion}: ${fmtMoney(x.saldo)}`).join(' · ')} sin aplicar. Lo que depositaste debe quedar `
+                    + `repartido en las facturas${info?.regla ? `; solo hasta ${fmtMoney(info.regla.maximo)} que ya no se pueda aplicar se declara como excedente no aplicable` : ''}.`,
+                variant: 'destructive',
+            })
+            return
+        }
+        setEnvio({ declarables, regla: info?.regla ?? null })
+        setClienteNoAplicable([])
+        setObsEditada(false)
         setConfirmOpen(true)
     }
 
@@ -949,7 +979,10 @@ export default function SeccionVendedor({
         if (!planillaActiva) return
         setConfirmOpen(false)
         setEnviando(true)
-        const p = await onEnviarPlanilla(planillaActiva.id_planilla, vendedorInfo)
+        const decision = envio?.regla
+            ? { excedentes_no_aplicables: declarados.map(x => x.id_deposito), observacion_contabilidad: declarados.length ? obsContable.trim() : '' }
+            : null
+        const p = await onEnviarPlanilla(planillaActiva.id_planilla, vendedorInfo, decision)
         if (p) {
             cargarMisPlanillas()
             limpiarRegistro()
@@ -1273,6 +1306,44 @@ export default function SeccionVendedor({
                             Una vez enviada <strong>no podrás modificarla</strong>. ¿Deseas continuar?
                         </DialogDescription>
                     </DialogHeader>
+                    {!!envio?.declarables.length && (
+                        <div className="space-y-2 text-sm">
+                            <p className="font-semibold">Sobrantes de depósitos</p>
+                            {envio.declarables.map(x => (
+                                <div key={x.id_deposito} className="rounded-lg border px-3 py-2">
+                                    <p className="font-mono font-bold">Op. {x.operacion} · {fmtMoney(x.saldo)}</p>
+                                    <p className="text-xs text-muted-foreground">{x.delCliente ? `Depósito del cliente ${x.cliente ?? ''}` : 'Depósito del vendedor'}</p>
+                                    {x.delCliente ? (
+                                        <div className="mt-1 flex flex-wrap gap-3 text-xs">
+                                            <label className="inline-flex items-center gap-1.5">
+                                                <input type="radio" checked={!clienteNoAplicable.includes(x.id_deposito)}
+                                                       onChange={() => setClienteNoAplicable(l => l.filter(i => i !== x.id_deposito))} />
+                                                Saldo a favor del cliente
+                                            </label>
+                                            <label className="inline-flex items-center gap-1.5">
+                                                <input type="radio" checked={clienteNoAplicable.includes(x.id_deposito)}
+                                                       onChange={() => setClienteNoAplicable(l => [...l, x.id_deposito])} />
+                                                Excedente no aplicable
+                                            </label>
+                                        </div>
+                                    ) : (
+                                        <p className="mt-1 text-xs font-semibold text-sky-700 dark:text-sky-400">Excedente no aplicable: ya no se puede repartir en otra factura.</p>
+                                    )}
+                                </div>
+                            ))}
+                            {declarados.length > 0 ? (
+                                <>
+                                    <p className="font-semibold text-sky-700 dark:text-sky-400">Total excedente no aplicable: {fmtMoney(totalNoAplicable)}</p>
+                                    <label className="block text-xs font-semibold">Observación para Contabilidad</label>
+                                    <textarea className="w-full rounded-md border bg-background p-2 text-xs" rows={4} maxLength={500}
+                                              value={obsContable} onChange={ev => { setObsEditada(true); setObsContable(ev.target.value) }} />
+                                    <p className="text-[11px] text-muted-foreground">Las facturas de esos depósitos deben quedar canceladas (el servidor lo revisa).</p>
+                                </>
+                            ) : (
+                                <p className="text-xs text-muted-foreground">Sin excedentes no aplicables: se envía normal, sin observación.</p>
+                            )}
+                        </div>
+                    )}
                     <DialogFooter className="gap-2">
                         <Button variant="outline" onClick={() => setConfirmOpen(false)} disabled={enviando}>
                             Cancelar

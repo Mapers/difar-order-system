@@ -256,11 +256,14 @@ export function usePlanillaCobranza() {
 
     const enviarPlanilla = useCallback(async (
         id_planilla: number,
-        vendedor: VendedorInfo
+        vendedor: VendedorInfo,
+        /** Lo que decidió el vendedor con los sobrantes (excedentes no aplicables y observación para Contabilidad). */
+        decision?: { excedentes_no_aplicables: number[]; observacion_contabilidad: string } | null
     ) => {
         try {
             const res = await apiClient.put(`/planilla-cobranza/${id_planilla}/enviar`, {
                 id_vendedor: vendedor.id_vendedor,
+                ...(decision ?? {}),
             })
             const planilla = res.data?.data?.planilla
             setPlanillaActiva(planilla)

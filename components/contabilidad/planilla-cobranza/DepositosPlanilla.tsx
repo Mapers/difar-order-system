@@ -6,20 +6,38 @@ import apiClient from '@/app/api/client'
 import { CatalogosBanco } from '@/app/types/planilla-types'
 import { fmtFecha, fmtMoney } from '@/lib/planilla.helper'
 import {
-    ConciliacionPlanilla, DepositoPlanilla, EstadoExcedente, VoucherConciliado,
+    ConciliacionPlanilla, DepositoPlanilla, EstadoExcedente, ObservacionContable, ReglaExcedente, VoucherConciliado,
 } from '@/lib/conciliacionPlanilla'
+
+/** Depósitos de la planilla, la observación para Contabilidad y si el servidor acepta excedentes no aplicables. */
+export interface InfoDepositos {
+    depositos:   DepositoPlanilla[]
+    observacion: ObservacionContable | null
+    regla:       ReglaExcedente | null
+}
+
+/** GET /planilla-cobranza/:id/depositos con la observación contable y la regla del excedente no aplicable. */
+export async function obtenerInfoDepositos(idPlanilla: number): Promise<InfoDepositos> {
+    const d = (await apiClient.get(`/planilla-cobranza/${idPlanilla}/depositos`)).data?.data ?? {}
+    return { depositos: d.depositos ?? [], observacion: d.observacion_contable ?? null, regla: d.excedente_no_aplicable ?? null }
+}
+
+/** Depósitos (vouchers) de la planilla con sus aplicaciones, anticipo y observación. null mientras carga o si falló. */
+export function useInfoDepositosPlanilla(idPlanilla: number, recargar?: unknown) {
+    const [info, setInfo] = useState<InfoDepositos | null>(null)
+    useEffect(() => {
+        let vigente = true
+        obtenerInfoDepositos(idPlanilla)
+            .then(r => { if (vigente) setInfo(r) })
+            .catch(() => { if (vigente) setInfo(null) })
+        return () => { vigente = false }
+    }, [idPlanilla, recargar])
+    return info
+}
 
 /** Depósitos (vouchers) de la planilla con sus aplicaciones y su anticipo. null mientras carga o si falló. */
 export function useDepositosPlanilla(idPlanilla: number, recargar?: unknown) {
-    const [depositos, setDepositos] = useState<DepositoPlanilla[] | null>(null)
-    useEffect(() => {
-        let vigente = true
-        apiClient.get(`/planilla-cobranza/${idPlanilla}/depositos`)
-            .then(res => { if (vigente) setDepositos(res.data?.data?.depositos ?? []) })
-            .catch(() => { if (vigente) setDepositos(null) })
-        return () => { vigente = false }
-    }, [idPlanilla, recargar])
-    return depositos
+    return useInfoDepositosPlanilla(idPlanilla, recargar)?.depositos ?? null
 }
 
 const ESTADO: Record<EstadoExcedente, { texto: string; clase: string }> = {
@@ -28,13 +46,13 @@ const ESTADO: Record<EstadoExcedente, { texto: string; clase: string }> = {
     anticipo_pendiente:  { texto: 'Anticipo: se registra al aceptar en Libro Caja', clase: 'text-amber-700 dark:text-amber-400' },
     diferencia_vendedor: { texto: 'Diferencia: el depósito del vendedor debe cubrir solo cobros', clase: 'text-red-700 dark:text-red-400' },
     importe_desconocido: { texto: 'Voucher sin importe registrado',              clase: 'text-amber-700 dark:text-amber-400' },
-    redondeo_registrado: { texto: 'Redondeo del depósito (agente o banco): registrado en Libro Caja', clase: 'text-sky-700 dark:text-sky-400' },
-    redondeo_pendiente:  { texto: 'Redondeo del depósito (agente o banco): se registra al aceptar en Libro Caja', clase: 'text-sky-700 dark:text-sky-400' },
+    no_aplicable_registrado: { texto: 'Excedente no aplicable (redondeo del depósito): registrado en Libro Caja', clase: 'text-sky-700 dark:text-sky-400' },
+    no_aplicable_pendiente:  { texto: 'Excedente no aplicable (redondeo del depósito): se registra al aceptar en Libro Caja', clase: 'text-sky-700 dark:text-sky-400' },
 }
 
-const esRedondeo = (v: VoucherConciliado) => v.estado === 'redondeo_registrado' || v.estado === 'redondeo_pendiente'
-/** Nombre corto del excedente: sin aplicar (vendedor), redondeo o anticipo (saldo a favor del cliente). */
-const nombreExcedente = (v: VoucherConciliado) => v.estado === 'diferencia_vendedor' ? 'sin aplicar' : esRedondeo(v) ? 'redondeo' : 'anticipo'
+const esRedondeo = (v: VoucherConciliado) => v.estado === 'no_aplicable_registrado' || v.estado === 'no_aplicable_pendiente'
+/** Nombre corto del excedente: sin aplicar (vendedor), no aplicable (cta 7590102) o anticipo (saldo a favor del cliente). */
+const nombreExcedente = (v: VoucherConciliado) => v.estado === 'diferencia_vendedor' ? 'sin aplicar' : esRedondeo(v) ? 'no aplicable' : 'anticipo'
 
 function BloqueVoucher({ v, banco, ajeno = false }: { v: VoucherConciliado; banco: string; ajeno?: boolean }) {
     const esCliente = v.titular === 'CLIENTE'
@@ -67,7 +85,7 @@ function BloqueVoucher({ v, banco, ajeno = false }: { v: VoucherConciliado; banc
                 <tr className="border-t border-dashed border-slate-200 bg-emerald-50/60 dark:border-slate-800 dark:bg-emerald-950/20">
                     <td className="py-1.5 pl-8 pr-3">
                         <span className={`font-semibold ${ESTADO[v.estado].clase}`}>
-                            {v.estado === 'diferencia_vendedor' ? 'Sin aplicar' : esRedondeo(v) ? 'Redondeo (observación para Contabilidad)' : `Saldo a favor de ${v.nombre_cliente ?? 'el cliente'}`}
+                            {v.estado === 'diferencia_vendedor' ? 'Sin aplicar' : esRedondeo(v) ? 'Excedente no aplicable' : `Saldo a favor de ${v.nombre_cliente ?? 'el cliente'}`}
                         </span>
                         <span className="block text-[11px] text-muted-foreground">{ESTADO[v.estado].texto}</span>
                     </td>
@@ -82,7 +100,7 @@ function BloqueVoucher({ v, banco, ajeno = false }: { v: VoucherConciliado; banc
                         ) : esRedondeo(v) ? (
                             <span className="font-semibold text-sky-700 dark:text-sky-400">
                                 Cta {v.redondeo?.cuenta ?? '7590102'}
-                                <span className="block text-[11px] font-normal text-muted-foreground">Ingresos por redondeo{v.estado === 'redondeo_pendiente' ? ' (por registrar)' : ''}</span>
+                                <span className="block text-[11px] font-normal text-muted-foreground">Ingresos por redondeo{v.estado === 'no_aplicable_pendiente' ? ' (por registrar)' : ''}</span>
                             </span>
                         ) : v.estado === 'anticipo_pendiente' ? <span className="text-muted-foreground">13 OP-{Number(v.numero_operacion) || v.numero_operacion} (por registrar)</span> : null}
                     </td>
@@ -111,7 +129,7 @@ export function ResumenConciliacion({ c }: { c: ConciliacionPlanilla }) {
     const items: { et: string; valor: number; clase: string; signo?: string }[] = [
         { et: 'Aplicado a facturas', valor: t.aplicadoVoucher, clase: 'text-foreground' },
         ...(t.anticipos > 0.004 ? [{ et: 'Anticipos generados (cta 122)', valor: t.anticipos, clase: 'text-emerald-700 dark:text-emerald-400', signo: '+' }] : []),
-        ...(t.redondeos > 0.004 ? [{ et: 'Redondeos (cta 7590102)', valor: t.redondeos, clase: 'text-sky-700 dark:text-sky-400', signo: '+' }] : []),
+        ...(t.noAplicables > 0.004 ? [{ et: 'No aplicables (cta 7590102)', valor: t.noAplicables, clase: 'text-sky-700 dark:text-sky-400', signo: '+' }] : []),
         ...(t.diferencias > 0.004 ? [{ et: 'Sin aplicar (revisar)', valor: t.diferencias, clase: 'text-red-700 dark:text-red-400', signo: '+' }] : []),
     ]
     return (
@@ -168,10 +186,10 @@ export default function DepositosPlanilla({ conciliacion, bancos }: {
                 <p className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-slate-700 dark:text-slate-200">
                     <Landmark className="h-3.5 w-3.5" /> Conciliación de vouchers
                 </p>
-                {c.totales.redondeos > 0.004 && (
+                {c.totales.noAplicables > 0.004 && (
                     <span className="inline-flex items-center gap-1 rounded-full border border-sky-300 bg-sky-50 px-2.5 py-0.5 text-[11px] font-bold text-sky-700 dark:border-sky-800 dark:bg-sky-950 dark:text-sky-300"
-                          title="Centavos de más por redondeo del depósito (agente o banco), con las facturas canceladas: van a la cuenta 7590102, no son saldo a favor">
-                        Observación: redondeo de depósitos {fmtMoney(c.totales.redondeos)} → cta 7590102
+                          title="Centavos de más que el vendedor declaró no aplicables (redondeo del depósito en agente o banco), con las facturas canceladas: van a la cuenta 7590102, no son saldo a favor">
+                        Excedente no aplicable: {fmtMoney(c.totales.noAplicables)} → cta 7590102
                     </span>
                 )}
                 {c.totales.anticipos > 0.004 && (
@@ -180,6 +198,14 @@ export default function DepositosPlanilla({ conciliacion, bancos }: {
                     </span>
                 )}
             </div>
+            {c.observacionContable && (
+                <div className="border-b border-sky-200 bg-sky-50 px-4 py-2.5 text-xs dark:border-sky-900 dark:bg-sky-950/40">
+                    <p className="font-semibold text-sky-800 dark:text-sky-300">
+                        Observación del vendedor para Contabilidad · excedente no aplicable {fmtMoney(c.observacionContable.total)}
+                    </p>
+                    <p className="mt-0.5 text-foreground">{c.observacionContable.observacion}</p>
+                </div>
+            )}
             <div className="overflow-x-auto">
                 <table className="w-full text-xs">
                     <thead className="text-[10px] uppercase tracking-wider text-muted-foreground">

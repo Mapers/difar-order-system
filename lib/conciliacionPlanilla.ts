@@ -9,9 +9,11 @@
  *  - Depósito del CLIENTE: solo paga sus facturas; lo que sobra es saldo a favor del cliente, que Libro Caja registra
  *    como anticipo 13 OP <operación> en la cuenta 122.
  *  - Depósito del VENDEDOR: debe quedar aplicado por completo; un sobrante es una diferencia a revisar, no un anticipo.
- *  - Redondeo (18/12/2026, ver 08_redondeo_depositos.sql): hasta S/ 0.50 de sobrante de un depósito (del vendedor o del
- *    cliente) con todas sus facturas canceladas es redondeo del agente o banco: no es saldo a favor ni diferencia;
- *    Libro Caja lo abona a la cuenta 7590102 Ingresos por redondeo. El servidor lo marca al enviar la planilla.
+ *  - Excedente no aplicable (18/12/2026, ver 08_redondeo_depositos.sql): al enviar, el vendedor puede declarar hasta
+ *    S/ 0.50 de sobrante de un depósito (del vendedor o del cliente, con todas sus facturas canceladas) que ya no se
+ *    puede aplicar (redondeo del agente o banco). No es saldo a favor ni diferencia; Libro Caja lo abona a 7590102
+ *    Ingresos por redondeo y la planilla va con una observación para Contabilidad. No es obligatorio: el sobrante del
+ *    cliente puede quedar como saldo a favor de él.
  *  - Un depósito registrado en OTRA planilla y usado aquí es saldo a favor que ya entró al banco: no es dinero nuevo.
  * Todo se calcula en céntimos para no arrastrar errores de redondeo.
  */
@@ -24,7 +26,7 @@ export interface AnticipoDeposito {
     disponible: number
 }
 
-/** Redondeo del depósito marcado por el servidor al enviar la planilla (cuenta 7590102). */
+/** Excedente no aplicable declarado por el vendedor al enviar la planilla (cuenta 7590102). */
 export interface RedondeoDeposito {
     importe:     number
     id_planilla: number
@@ -72,8 +74,8 @@ export type EstadoExcedente =
     | 'anticipo_registrado'   // ya es 13 OP en Libro Caja
     | 'anticipo_pendiente'    // se registrará al aceptar los cobros en Libro Caja
     | 'diferencia_vendedor'   // sobrante en un depósito del vendedor: revisar
-    | 'redondeo_registrado'   // hasta S/ 0.50: ya abonado a 7590102 en Libro Caja
-    | 'redondeo_pendiente'    // hasta S/ 0.50: se abona a 7590102 al aceptar en Libro Caja
+    | 'no_aplicable_registrado'   // hasta S/ 0.50: ya abonado a 7590102 en Libro Caja
+    | 'no_aplicable_pendiente'    // hasta S/ 0.50: se abona a 7590102 al aceptar en Libro Caja
     | 'importe_desconocido'   // voucher sin importe registrado
 
 export interface VoucherConciliado {
@@ -93,7 +95,21 @@ export interface VoucherConciliado {
     redondeo:         RedondeoDeposito | null
 }
 
+/** Observación para Contabilidad con que se envió la planilla (si hubo excedentes no aplicables). */
+export interface ObservacionContable {
+    observacion: string
+    total:       number
+}
+
+/** Si el servidor acepta declarar excedentes no aplicables al enviar (null si aún no). */
+export interface ReglaExcedente {
+    maximo: number
+    cuenta: string
+}
+
 export interface ConciliacionPlanilla {
+    /** Observación para Contabilidad (excedentes no aplicables); null si la planilla no la tiene. */
+    observacionContable: ObservacionContable | null
     /** Vouchers registrados en esta planilla: dinero nuevo. */
     vouchers:          VoucherConciliado[]
     /** Saldo a favor de depósitos de otras planillas, usado aquí (no es dinero nuevo). */
@@ -105,12 +121,12 @@ export interface ConciliacionPlanilla {
         aplicadoVoucher:     number
         anticipos:           number
         diferencias:         number
-        /** Redondeos de depósitos (cuenta 7590102 Ingresos por redondeo). */
-        redondeos:           number
+        /** Excedentes no aplicables declarados (cuenta 7590102 Ingresos por redondeo). */
+        noAplicables:        number
         aplicadoSaldoFavor:  number
         sinDeposito:         number
         cobrado:             number
-        /** depositado − aplicado − anticipos − redondeos − diferencias: 0 si los vouchers cuadran. */
+        /** depositado − aplicado − anticipos − no aplicables − diferencias: 0 si los vouchers cuadran. */
         descuadre:           number
         importeDesconocido:  boolean
     }
@@ -123,7 +139,7 @@ export const documentoRegistro = (r: RegistroConciliacion) =>
     [r.serie, r.numero_doc].filter(Boolean).join('-') || 'Sin documento'
 
 export function conciliarPlanilla(idPlanilla: number, registros: RegistroConciliacion[],
-                                  depositos: DepositoPlanilla[]): ConciliacionPlanilla {
+                                  depositos: DepositoPlanilla[], observacion: ObservacionContable | null = null): ConciliacionPlanilla {
     const porId = new Map(registros.map(r => [r.id_detalle, r]))
     const conDeposito = new Set<number>()
 
@@ -146,7 +162,7 @@ export function conciliarPlanilla(idPlanilla: number, registros: RegistroConcili
             estado = 'anticipo_registrado'
         } else if (d.redondeo) {
             excedenteC = cent(d.redondeo.importe)
-            estado = d.redondeo.registrado ? 'redondeo_registrado' : 'redondeo_pendiente'
+            estado = d.redondeo.registrado ? 'no_aplicable_registrado' : 'no_aplicable_pendiente'
         } else {
             excedenteC = Math.max(0, cent(d.importe) - aplicadoC)
             if (excedenteC > 0) estado = d.titular === 'CLIENTE' ? 'anticipo_pendiente' : 'diferencia_vendedor'
@@ -174,24 +190,64 @@ export function conciliarPlanilla(idPlanilla: number, registros: RegistroConcili
     const aplicadoC    = suma(vouchers, v => v.aplicado)
     const anticiposC   = suma(vouchers.filter(v => v.estado === 'anticipo_registrado' || v.estado === 'anticipo_pendiente'), v => v.excedente)
     const diferenciasC = suma(vouchers.filter(v => v.estado === 'diferencia_vendedor'), v => v.excedente)
-    const redondeosC   = suma(vouchers.filter(v => v.estado === 'redondeo_registrado' || v.estado === 'redondeo_pendiente'), v => v.excedente)
+    const noAplicablesC = suma(vouchers.filter(v => v.estado === 'no_aplicable_registrado' || v.estado === 'no_aplicable_pendiente'), v => v.excedente)
     const saldoFavorC  = suma(saldosFavorUsados, v => v.aplicado)
     const sinDepC      = sinDeposito.reduce((s, l) => s + cent(l.importe), 0)
     const conocidos    = vouchers.filter(v => v.importe !== null)
 
     return {
-        vouchers, saldosFavorUsados, sinDeposito,
+        vouchers, saldosFavorUsados, sinDeposito, observacionContable: observacion,
         totales: {
             depositado:         soles(depositadoC),
             aplicadoVoucher:    soles(aplicadoC),
             anticipos:          soles(anticiposC),
             diferencias:        soles(diferenciasC),
-            redondeos:          soles(redondeosC),
+            noAplicables:       soles(noAplicablesC),
             aplicadoSaldoFavor: soles(saldoFavorC),
             sinDeposito:        soles(sinDepC),
             cobrado:            soles(registros.reduce((s, r) => s + cent(r.importe_cobrado), 0)),
-            descuadre:          soles(depositadoC - suma(conocidos, v => v.aplicado) - anticiposC - redondeosC - diferenciasC),
+            descuadre:          soles(depositadoC - suma(conocidos, v => v.aplicado) - anticiposC - noAplicablesC - diferenciasC),
             importeDesconocido: vouchers.length !== conocidos.length,
         },
     }
+}
+
+/** Lo que sobra de un depósito de la planilla al enviarla. */
+export interface SobranteDeposito {
+    id_deposito: number
+    operacion:   string
+    saldo:       number
+    delCliente:  boolean
+    cliente:     string | null
+}
+
+/**
+ * Sobrantes de los depósitos de la planilla al enviarla (regla del 18/12/2026):
+ *  - pendientes: del vendedor que NO pueden declararse no aplicables (más del máximo, o servidor anterior): bloquean;
+ *  - declarables: hasta el máximo; los del vendedor van como no aplicables y los del cliente los decide el vendedor
+ *    (saldo a favor o no aplicable).
+ * Un sobrante del cliente que no cabe queda como saldo a favor (no aparece).
+ */
+export function sobrantesAlEnviar(idPlanilla: number, depositos: DepositoPlanilla[], regla: ReglaExcedente | null) {
+    const pendientes: SobranteDeposito[] = []
+    const declarables: SobranteDeposito[] = []
+    for (const d of depositos) {
+        if (d.id_planilla !== null && d.id_planilla !== undefined && Number(d.id_planilla) !== idPlanilla) continue
+        const c = cent(d.por_distribuir)
+        if (d.importe === null || d.importe === undefined || c <= 0 || d.anticipo) continue
+        const s: SobranteDeposito = { id_deposito: d.id_deposito, operacion: d.numero_operacion ?? '', saldo: soles(c),
+                                      delCliente: d.titular === 'CLIENTE', cliente: d.nombre_cliente ?? d.codigo_cliente ?? null }
+        if (regla && c <= cent(regla.maximo)) declarables.push(s)
+        else if (!s.delCliente) pendientes.push(s)
+    }
+    return { pendientes, declarables }
+}
+
+/** Observación para Contabilidad que va por defecto (la misma que arma el servidor si llega vacía). */
+export function observacionPorDefecto(items: { operacion: string; saldo: number }[], cuenta = '7590102') {
+    const total = soles(items.reduce((s, x) => s + cent(x.saldo), 0))
+    const fmt = (v: number) => `S/ ${v.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+    return `Excedente no aplicable de depósitos por ${fmt(total)} (${items.map(x => `Op. ${x.operacion}: ${fmt(x.saldo)}`).join('; ')}). `
+        + 'Las facturas quedaron canceladas; el sobrante no se puede aplicar (redondeo del depósito en agente o banco) y no queda '
+        + `como saldo a favor. Registrar en ${cuenta} Ingresos por redondeo.`
 }

@@ -22,7 +22,7 @@ import {
 import { fmtFecha, fmtHora, fmtMoney, totalDocumentos } from "@/lib/planilla.helper"
 import MiniTabla from "@/components/contabilidad/planilla-cobranza/Minitabla"
 import { ExportarPlanillaFormato } from "@/components/contabilidad/planilla-cobranza/ExportarPlanillaFormato"
-import DepositosPlanilla, { ResumenConciliacion, useDepositosPlanilla } from "@/components/contabilidad/planilla-cobranza/DepositosPlanilla"
+import DepositosPlanilla, { ResumenConciliacion, useInfoDepositosPlanilla } from "@/components/contabilidad/planilla-cobranza/DepositosPlanilla"
 import { conciliarPlanilla } from "@/lib/conciliacionPlanilla"
 
 interface Props {
@@ -90,10 +90,11 @@ export default function DetalleAdmin({
     const todoEnLibro = conCobro.length > 0 && aceptadosCaja === conCobro.length
 
     // Vouchers de la planilla: lo depositado se concilia con lo aplicado a facturas y los anticipos (cta 122).
-    const depositos = useDepositosPlanilla(planilla.id_planilla, aceptadosCaja)
+    const infoDepositos = useInfoDepositosPlanilla(planilla.id_planilla, aceptadosCaja)
+    const depositos = infoDepositos?.depositos ?? null
     const conciliacion = useMemo(
-        () => depositos ? conciliarPlanilla(planilla.id_planilla, detalle, depositos) : null,
-        [depositos, detalle, planilla.id_planilla])
+        () => infoDepositos ? conciliarPlanilla(planilla.id_planilla, detalle, infoDepositos.depositos, infoDepositos.observacion) : null,
+        [infoDepositos, detalle, planilla.id_planilla])
 
     const puedeEliminar = planilla.estado !== 'validado' || (estadoCaja !== null && aceptadosCaja === 0)
 
@@ -158,7 +159,7 @@ export default function DetalleAdmin({
                             Tiene cobros aceptados en Libro Caja: para eliminarla, primero revierte esos cobros en Libro Caja y Bancos &gt; Planillas de cobranza &gt; Historial.
                         </span>
                     )}
-                    <ExportarPlanillaFormato planilla={planilla} detalle={detalle} disabled={loadingDet} depositos={depositos}
+                    <ExportarPlanillaFormato planilla={planilla} detalle={detalle} disabled={loadingDet} depositos={depositos} observacionContable={infoDepositos?.observacion ?? null}
                                              tiposComprobante={tiposComprobante} bancos={bancos} />
                 </div>
 

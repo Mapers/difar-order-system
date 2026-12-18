@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { conciliarPlanilla, type DepositoPlanilla, type RegistroConciliacion } from '../conciliacionPlanilla.ts'
+import { conciliarPlanilla, observacionPorDefecto, sobrantesAlEnviar, type DepositoPlanilla, type RegistroConciliacion } from '../conciliacionPlanilla.ts'
 
 // Planilla 005657 (id 80): CASANA deposita 1,380 para una factura de 707.20; FLORES (vendedor) 100.
 const registros: RegistroConciliacion[] = [
@@ -64,7 +64,7 @@ test('voucher sin importe registrado se marca y no inventa excedente', () => {
     assert.equal(c.totales.descuadre, 0)
 })
 
-test('redondeo del deposito del vendedor (1,558.00 para 1,557.96): va a 7590102 y cuadra sin diferencia', () => {
+test('excedente no aplicable del vendedor (1,558.00 para 1,557.96): va a 7590102 y cuadra sin diferencia', () => {
     const regs: RegistroConciliacion[] = [
         { id_detalle: 401, nombre_cliente: 'A', serie: 'F001', numero_doc: '1', importe_cobrado: '1000.00' },
         { id_detalle: 402, nombre_cliente: 'B', serie: 'F001', numero_doc: '2', importe_cobrado: '557.96' },
@@ -73,27 +73,57 @@ test('redondeo del deposito del vendedor (1,558.00 para 1,557.96): va a 7590102 
     const c = conciliarPlanilla(80, regs, [dep({ id_deposito: 10, importe: 1558, redondeo,
         aplicaciones: [{ id_detalle: 401, importe_aplicado: 1000 }, { id_detalle: 402, importe_aplicado: 557.96 }] })])
     const v = c.vouchers[0]
-    assert.equal(v.estado, 'redondeo_pendiente')
+    assert.equal(v.estado, 'no_aplicable_pendiente')
     assert.equal(v.excedente, 0.04)
     assert.deepEqual(v.redondeo, redondeo)
-    assert.equal(c.totales.redondeos, 0.04)
+    assert.equal(c.totales.noAplicables, 0.04)
     assert.equal(c.totales.diferencias, 0)
     assert.equal(c.totales.anticipos, 0)
     assert.equal(c.totales.descuadre, 0)
 })
 
-test('redondeo del deposito del cliente ya registrado en Libro Caja: no es anticipo', () => {
+test('excedente no aplicable del cliente ya registrado en Libro Caja: no es anticipo', () => {
     const c = conciliarPlanilla(80, registros, [dep({ id_deposito: 11, importe: 100.03, titular: 'CLIENTE', nombre_cliente: 'FLORES',
         redondeo: { importe: 0.03, id_planilla: 80, registrado: true, cuenta: '7590102' },
         aplicaciones: [{ id_detalle: 206, importe_aplicado: 100 }] })])
-    assert.equal(c.vouchers[0].estado, 'redondeo_registrado')
+    assert.equal(c.vouchers[0].estado, 'no_aplicable_registrado')
     assert.equal(c.totales.anticipos, 0)
-    assert.equal(c.totales.redondeos, 0.03)
+    assert.equal(c.totales.noAplicables, 0.03)
     assert.equal(c.totales.descuadre, 0)
 })
 
-test('sin marca del servidor un sobrante chico sigue la regla anterior (planilla aun en borrador)', () => {
+test('sin declararlo, un sobrante chico sigue la regla anterior (diferencia del vendedor)', () => {
     const c = conciliarPlanilla(80, registros, [dep({ id_deposito: 12, importe: 100.04, aplicaciones: [{ id_detalle: 206, importe_aplicado: 100 }] })])
     assert.equal(c.vouchers[0].estado, 'diferencia_vendedor')
-    assert.equal(c.totales.redondeos, 0)
+    assert.equal(c.totales.noAplicables, 0)
+})
+
+test('la observacion del vendedor llega a la conciliacion', () => {
+    const obs = { observacion: 'Redondeó en agente BCP', total: 0.4 }
+    assert.deepEqual(conciliarPlanilla(80, registros, [flores], obs).observacionContable, obs)
+    assert.equal(conciliarPlanilla(80, registros, [flores]).observacionContable, null)
+})
+
+test('al enviar: el sobrante del vendedor hasta S/ 0.50 es declarable; mas, bloquea; el del cliente lo decide el vendedor', () => {
+    const regla = { maximo: 0.5, cuenta: '7590102' }
+    const deps = [
+        dep({ id_deposito: 1, numero_operacion: '11', importe: 100.04, por_distribuir: 0.04 }),                       // vendedor 0.04
+        dep({ id_deposito: 2, numero_operacion: '12', importe: 101, por_distribuir: 1 }),                             // vendedor 1.00
+        dep({ id_deposito: 3, numero_operacion: '13', importe: 50.4, por_distribuir: 0.4, titular: 'CLIENTE', nombre_cliente: 'A' }),
+        dep({ id_deposito: 4, numero_operacion: '14', importe: 60, por_distribuir: 10, titular: 'CLIENTE' }),       // saldo a favor
+        dep({ id_deposito: 5, numero_operacion: '15', importe: 70, por_distribuir: 0 }),                              // exacto
+        dep({ id_deposito: 6, id_planilla: 70, numero_operacion: '16', importe: 70, por_distribuir: 0.1 }),           // de otra planilla
+    ]
+    const r = sobrantesAlEnviar(80, deps, regla)
+    assert.deepEqual(r.pendientes.map(x => x.operacion), ['12'])
+    assert.deepEqual(r.declarables.map(x => [x.operacion, x.saldo, x.delCliente]), [['11', 0.04, false], ['13', 0.4, true]])
+    const anterior = sobrantesAlEnviar(80, deps, null)
+    assert.deepEqual(anterior.pendientes.map(x => x.operacion), ['11', '12'], 'servidor anterior: todo sobrante del vendedor bloquea')
+    assert.equal(anterior.declarables.length, 0)
+})
+
+test('observacion por defecto igual a la del servidor', () => {
+    assert.equal(observacionPorDefecto([{ operacion: '8396', saldo: 0.04 }, { operacion: '13784', saldo: 0.4 }]),
+        'Excedente no aplicable de depósitos por S/ 0.44 (Op. 8396: S/ 0.04; Op. 13784: S/ 0.40). Las facturas quedaron canceladas; '
+        + 'el sobrante no se puede aplicar (redondeo del depósito en agente o banco) y no queda como saldo a favor. Registrar en 7590102 Ingresos por redondeo.')
 })
