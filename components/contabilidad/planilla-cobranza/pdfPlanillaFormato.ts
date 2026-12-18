@@ -133,11 +133,15 @@ interface DepositoFila {
     nota:      string          // segunda línea pequeña: anticipo, saldo a favor, sin aplicar
 }
 
+/** Nombre corto del excedente de un voucher: sin aplicar (vendedor), redondeo (cta 7590102) o anticipo (cta 122). */
+const nombreExcedente = (v: VoucherConciliado) => v.estado === 'diferencia_vendedor' ? 'sin aplicar'
+    : v.estado === 'redondeo_registrado' || v.estado === 'redondeo_pendiente' ? 'redondeo' : 'anticipo'
+
 function depositosPorRegistro(detalle: PlanillaDetalle[], c?: ConciliacionPlanilla): Map<number, DepositoFila> {
     const mapa = new Map<number, DepositoFila>()
     const agregar = (v: VoucherConciliado, ajeno: boolean) => {
         const nota = ajeno ? 'saldo a favor'
-            : v.excedente > 0.004 ? `${v.estado === 'diferencia_vendedor' ? 'sin aplicar' : 'anticipo'} ${monto(v.excedente)}` : ''
+            : v.excedente > 0.004 ? `${nombreExcedente(v)} ${monto(v.excedente)}` : ''
         for (const l of v.lineas) {
             if (mapa.has(l.id_detalle)) continue
             mapa.set(l.id_detalle, { clave: `dep-${v.id_deposito}`, importe: ajeno ? null : v.importe, cod_banco: v.cod_banco,
@@ -441,16 +445,19 @@ function dibujarConciliacion(pdf: PDFDocument, f: Fuentes, planilla: PlanillaCab
         v.lineas.forEach(l => fila([l.cliente, l.documento, monto(l.importe) || '0.00', 'Aplicado a la factura'], { sangria: 12 }))
         if (!ajeno && v.excedente > 0.004) {
             const vendedor = v.estado === 'diferencia_vendedor'
-            const doc = v.anticipo?.documento ?? (vendedor ? '' : `13 OP-${Number(v.numero_operacion) || v.numero_operacion}`)
+            const redondeo = v.estado === 'redondeo_registrado' || v.estado === 'redondeo_pendiente'
+            const doc = redondeo ? `Cta ${v.redondeo?.cuenta ?? '7590102'}`
+                : v.anticipo?.documento ?? (vendedor ? '' : `13 OP-${Number(v.numero_operacion) || v.numero_operacion}`)
             const obs = vendedor ? 'REVISAR: el depósito del vendedor debe cubrir solo cobros'
+                : redondeo ? `Redondeo del depósito: Ingresos por redondeo${v.estado === 'redondeo_pendiente' ? ' (al aceptar en Libro Caja)' : ' registrado'}`
                 : v.anticipo ? `Anticipo cta 122 registrado${v.anticipo.usado > 0.004 ? ` · usado ${monto(v.anticipo.usado)}` : ''} · disponible ${monto(v.anticipo.disponible) || '0.00'}`
                 : 'Anticipo cta 122: se registra al aceptar en Libro Caja'
-            fila([vendedor ? 'Sin aplicar' : `Saldo a favor de ${v.nombre_cliente ?? 'el cliente'}`, doc, monto(v.excedente), obs],
+            fila([vendedor ? 'Sin aplicar' : redondeo ? 'Redondeo (observación para Contabilidad)' : `Saldo a favor de ${v.nombre_cliente ?? 'el cliente'}`, doc, monto(v.excedente), obs],
                  { sangria: 12, color: vendedor ? ROJO : VERDE, negrita: true })
         }
         if (!ajeno && v.importe !== null) {
             const cuadra = v.estado !== 'diferencia_vendedor'
-            fila([`Aplicado ${monto(v.aplicado) || '0.00'}${v.excedente > 0.004 ? ` + ${cuadra ? 'anticipo' : 'sin aplicar'} ${monto(v.excedente)}` : ''} = ${monto(v.importe) || '0.00'}`,
+            fila([`Aplicado ${monto(v.aplicado) || '0.00'}${v.excedente > 0.004 ? ` + ${nombreExcedente(v)} ${monto(v.excedente)}` : ''} = ${monto(v.importe) || '0.00'}`,
                   '', '', cuadra ? 'Cuadra con el voucher' : 'No cuadra: revisar'], { sangria: 12, color: cuadra ? LINEA : ROJO })
         }
         y -= 4
@@ -471,6 +478,7 @@ function dibujarConciliacion(pdf: PDFDocument, f: Fuentes, planilla: PlanillaCab
         ['TOTAL DEPOSITADO (VOUCHERS)', t.depositado, acento],
         ['Aplicado a facturas', t.aplicadoVoucher, NEGRO],
         ...(t.anticipos > 0.004 ? [['Anticipos de clientes generados (cta 122)', t.anticipos, VERDE] as [string, number, RGB]] : []),
+        ...(t.redondeos > 0.004 ? [['Redondeos de depósitos (cta 7590102)', t.redondeos, VERDE] as [string, number, RGB]] : []),
         ...(t.diferencias > 0.004 ? [['Sin aplicar (revisar)', t.diferencias, ROJO] as [string, number, RGB]] : []),
     ]
     const extra: string[] = []
@@ -488,7 +496,7 @@ function dibujarConciliacion(pdf: PDFDocument, f: Fuentes, planilla: PlanillaCab
     })
     const yc = y - 26 - filas.length * 13
     const cuadra = Math.abs(t.descuadre) < 0.005
-    texto(page!, f.negrita, cuadra ? 'Cuadra: depositado = aplicado + anticipos' : `Descuadre: S/ ${monto(t.descuadre)}`,
+    texto(page!, f.negrita, cuadra ? `Cuadra: depositado = aplicado + anticipos${t.redondeos > 0.004 ? ' + redondeos' : ''}` : `Descuadre: S/ ${monto(t.descuadre)}`,
           x + 6, yc, 318, 7.5, 'left', cuadra ? VERDE : ROJO)
     if (extra.length)
         texto(page!, f.normal, `Total cobrado S/ ${monto(t.cobrado) || '0.00'} incluye ${extra.join(' y ')}`, x + 6, yc - 12, 318, 6.5, 'left', LINEA)

@@ -28,7 +28,13 @@ const ESTADO: Record<EstadoExcedente, { texto: string; clase: string }> = {
     anticipo_pendiente:  { texto: 'Anticipo: se registra al aceptar en Libro Caja', clase: 'text-amber-700 dark:text-amber-400' },
     diferencia_vendedor: { texto: 'Diferencia: el depósito del vendedor debe cubrir solo cobros', clase: 'text-red-700 dark:text-red-400' },
     importe_desconocido: { texto: 'Voucher sin importe registrado',              clase: 'text-amber-700 dark:text-amber-400' },
+    redondeo_registrado: { texto: 'Redondeo del depósito (agente o banco): registrado en Libro Caja', clase: 'text-sky-700 dark:text-sky-400' },
+    redondeo_pendiente:  { texto: 'Redondeo del depósito (agente o banco): se registra al aceptar en Libro Caja', clase: 'text-sky-700 dark:text-sky-400' },
 }
+
+const esRedondeo = (v: VoucherConciliado) => v.estado === 'redondeo_registrado' || v.estado === 'redondeo_pendiente'
+/** Nombre corto del excedente: sin aplicar (vendedor), redondeo o anticipo (saldo a favor del cliente). */
+const nombreExcedente = (v: VoucherConciliado) => v.estado === 'diferencia_vendedor' ? 'sin aplicar' : esRedondeo(v) ? 'redondeo' : 'anticipo'
 
 function BloqueVoucher({ v, banco, ajeno = false }: { v: VoucherConciliado; banco: string; ajeno?: boolean }) {
     const esCliente = v.titular === 'CLIENTE'
@@ -61,7 +67,7 @@ function BloqueVoucher({ v, banco, ajeno = false }: { v: VoucherConciliado; banc
                 <tr className="border-t border-dashed border-slate-200 bg-emerald-50/60 dark:border-slate-800 dark:bg-emerald-950/20">
                     <td className="py-1.5 pl-8 pr-3">
                         <span className={`font-semibold ${ESTADO[v.estado].clase}`}>
-                            {v.estado === 'diferencia_vendedor' ? 'Sin aplicar' : `Saldo a favor de ${v.nombre_cliente ?? 'el cliente'}`}
+                            {v.estado === 'diferencia_vendedor' ? 'Sin aplicar' : esRedondeo(v) ? 'Redondeo (observación para Contabilidad)' : `Saldo a favor de ${v.nombre_cliente ?? 'el cliente'}`}
                         </span>
                         <span className="block text-[11px] text-muted-foreground">{ESTADO[v.estado].texto}</span>
                     </td>
@@ -73,6 +79,11 @@ function BloqueVoucher({ v, banco, ajeno = false }: { v: VoucherConciliado; banc
                                     Cta 122{v.anticipo.usado > 0.004 && <> · usado {fmtMoney(v.anticipo.usado)}</>} · disponible {fmtMoney(v.anticipo.disponible)}
                                 </span>
                             </>
+                        ) : esRedondeo(v) ? (
+                            <span className="font-semibold text-sky-700 dark:text-sky-400">
+                                Cta {v.redondeo?.cuenta ?? '7590102'}
+                                <span className="block text-[11px] font-normal text-muted-foreground">Ingresos por redondeo{v.estado === 'redondeo_pendiente' ? ' (por registrar)' : ''}</span>
+                            </span>
                         ) : v.estado === 'anticipo_pendiente' ? <span className="text-muted-foreground">13 OP-{Number(v.numero_operacion) || v.numero_operacion} (por registrar)</span> : null}
                     </td>
                     <td className={`px-3 py-1.5 text-right font-mono font-bold ${ESTADO[v.estado].clase}`}>{fmtMoney(v.excedente)}</td>
@@ -81,7 +92,7 @@ function BloqueVoucher({ v, banco, ajeno = false }: { v: VoucherConciliado; banc
             {!ajeno && v.importe !== null && (
                 <tr className="border-t border-slate-200 dark:border-slate-800">
                     <td colSpan={2} className="py-1 pl-8 pr-3 text-[11px] text-muted-foreground">
-                        Aplicado {fmtMoney(v.aplicado)}{conExcedente && <> + {v.estado === 'diferencia_vendedor' ? 'sin aplicar' : 'anticipo'} {fmtMoney(v.excedente)}</>}
+                        Aplicado {fmtMoney(v.aplicado)}{conExcedente && <> + {nombreExcedente(v)} {fmtMoney(v.excedente)}</>}
                     </td>
                     <td className="px-3 py-1 text-right text-[11px]">
                         {v.estado === 'diferencia_vendedor'
@@ -100,6 +111,7 @@ export function ResumenConciliacion({ c }: { c: ConciliacionPlanilla }) {
     const items: { et: string; valor: number; clase: string; signo?: string }[] = [
         { et: 'Aplicado a facturas', valor: t.aplicadoVoucher, clase: 'text-foreground' },
         ...(t.anticipos > 0.004 ? [{ et: 'Anticipos generados (cta 122)', valor: t.anticipos, clase: 'text-emerald-700 dark:text-emerald-400', signo: '+' }] : []),
+        ...(t.redondeos > 0.004 ? [{ et: 'Redondeos (cta 7590102)', valor: t.redondeos, clase: 'text-sky-700 dark:text-sky-400', signo: '+' }] : []),
         ...(t.diferencias > 0.004 ? [{ et: 'Sin aplicar (revisar)', valor: t.diferencias, clase: 'text-red-700 dark:text-red-400', signo: '+' }] : []),
     ]
     return (
@@ -156,6 +168,12 @@ export default function DepositosPlanilla({ conciliacion, bancos }: {
                 <p className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-slate-700 dark:text-slate-200">
                     <Landmark className="h-3.5 w-3.5" /> Conciliación de vouchers
                 </p>
+                {c.totales.redondeos > 0.004 && (
+                    <span className="inline-flex items-center gap-1 rounded-full border border-sky-300 bg-sky-50 px-2.5 py-0.5 text-[11px] font-bold text-sky-700 dark:border-sky-800 dark:bg-sky-950 dark:text-sky-300"
+                          title="Centavos de más por redondeo del depósito (agente o banco), con las facturas canceladas: van a la cuenta 7590102, no son saldo a favor">
+                        Observación: redondeo de depósitos {fmtMoney(c.totales.redondeos)} → cta 7590102
+                    </span>
+                )}
                 {c.totales.anticipos > 0.004 && (
                     <span className="inline-flex items-center gap-1 rounded-full border border-emerald-300 bg-emerald-50 px-2.5 py-0.5 text-[11px] font-bold text-emerald-700 dark:border-emerald-800 dark:bg-emerald-950 dark:text-emerald-300">
                         <PiggyBank className="h-3 w-3" /> Anticipos de clientes: {fmtMoney(c.totales.anticipos)}

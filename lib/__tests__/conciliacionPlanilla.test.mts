@@ -63,3 +63,37 @@ test('voucher sin importe registrado se marca y no inventa excedente', () => {
     assert.equal(c.totales.importeDesconocido, true)
     assert.equal(c.totales.descuadre, 0)
 })
+
+test('redondeo del deposito del vendedor (1,558.00 para 1,557.96): va a 7590102 y cuadra sin diferencia', () => {
+    const regs: RegistroConciliacion[] = [
+        { id_detalle: 401, nombre_cliente: 'A', serie: 'F001', numero_doc: '1', importe_cobrado: '1000.00' },
+        { id_detalle: 402, nombre_cliente: 'B', serie: 'F001', numero_doc: '2', importe_cobrado: '557.96' },
+    ]
+    const redondeo = { importe: 0.04, id_planilla: 80, registrado: false, cuenta: '7590102' }
+    const c = conciliarPlanilla(80, regs, [dep({ id_deposito: 10, importe: 1558, redondeo,
+        aplicaciones: [{ id_detalle: 401, importe_aplicado: 1000 }, { id_detalle: 402, importe_aplicado: 557.96 }] })])
+    const v = c.vouchers[0]
+    assert.equal(v.estado, 'redondeo_pendiente')
+    assert.equal(v.excedente, 0.04)
+    assert.deepEqual(v.redondeo, redondeo)
+    assert.equal(c.totales.redondeos, 0.04)
+    assert.equal(c.totales.diferencias, 0)
+    assert.equal(c.totales.anticipos, 0)
+    assert.equal(c.totales.descuadre, 0)
+})
+
+test('redondeo del deposito del cliente ya registrado en Libro Caja: no es anticipo', () => {
+    const c = conciliarPlanilla(80, registros, [dep({ id_deposito: 11, importe: 100.03, titular: 'CLIENTE', nombre_cliente: 'FLORES',
+        redondeo: { importe: 0.03, id_planilla: 80, registrado: true, cuenta: '7590102' },
+        aplicaciones: [{ id_detalle: 206, importe_aplicado: 100 }] })])
+    assert.equal(c.vouchers[0].estado, 'redondeo_registrado')
+    assert.equal(c.totales.anticipos, 0)
+    assert.equal(c.totales.redondeos, 0.03)
+    assert.equal(c.totales.descuadre, 0)
+})
+
+test('sin marca del servidor un sobrante chico sigue la regla anterior (planilla aun en borrador)', () => {
+    const c = conciliarPlanilla(80, registros, [dep({ id_deposito: 12, importe: 100.04, aplicaciones: [{ id_detalle: 206, importe_aplicado: 100 }] })])
+    assert.equal(c.vouchers[0].estado, 'diferencia_vendedor')
+    assert.equal(c.totales.redondeos, 0)
+})
