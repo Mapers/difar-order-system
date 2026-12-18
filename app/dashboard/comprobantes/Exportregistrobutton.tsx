@@ -341,9 +341,12 @@ export function ExportRegistroButton({
                             c.cliente_numdoc ?? '—',
                             moneda,
                             noGrabadoRow.toFixed(2),
-                            fmtMoney(anulado ? 0 : base,   hasNC),
-                            fmtMoney(anulado ? 0 : igv,    hasNC),
-                            fmtMoney(anulado ? 0 : totalN, hasNC),
+                            // Mostrar el valor con su signo real (como el Excel): las NC
+                            // ya vienen negativas del SP; las facturas-con-NC quedan en
+                            // positivo. `negativo`/hasNC se usa solo para el color rojo.
+                            (anulado ? 0 : base).toFixed(2),
+                            (anulado ? 0 : igv).toFixed(2),
+                            (anulado ? 0 : totalN).toFixed(2),
                             '—',
                             '—',
                             '—',
