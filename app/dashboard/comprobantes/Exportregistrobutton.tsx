@@ -276,6 +276,9 @@ export function ExportRegistroButton({
 
             type FilaUnificada = {
                 fechaOrden: number
+                esNC      : boolean  // true = Nota de Crédito (para ordenar: facturas antes que NC)
+                serie     : string
+                numero    : number
                 cells     : string[]
                 anulado   : boolean
                 negativo  : boolean
@@ -322,6 +325,9 @@ export function ExportRegistroButton({
 
                     filasComprobantes.push({
                         fechaOrden: parseFecha(c.fecha_envio),
+                        esNC      : c.tipoNC === 'nota_credito' || Number(c.tipo_comprobante) === 7,
+                        serie     : String(c.serie ?? ''),
+                        numero    : Number(c.numero) || 0,
                         anulado,
                         negativo  : hasNC,
                         noGrabado : noGrabadoRow,
@@ -368,6 +374,9 @@ export function ExportRegistroButton({
 
                         filasComprobantes.push({
                             fechaOrden: parseFecha(rv.Fecha),
+                            esNC      : String(rv.Doc) === '07',
+                            serie     : String(rv.Serie ?? ''),
+                            numero    : Number(rv.NroDesde) || 0,
                             anulado   : false,
                             negativo  : false,
                             noGrabado : isNaN(Number(rv.NoGrabado)) ? 0 : Number(Number(rv.NoGrabado).toFixed(2)),
@@ -402,7 +411,13 @@ export function ExportRegistroButton({
                     console.info(`Registro de ventas: se omitieron ${filtro.omitidos} documentos repetidos (misma serie y número).`)
                 }
 
-                filasComprobantes.sort((a, b) => a.fechaOrden - b.fechaOrden)
+                // Orden por DOCUMENTO (pedido del usuario): primero las facturas (y boletas) por serie
+                // (F001 antes que F002) y número; luego las Notas de Crédito, igual por serie y número.
+                filasComprobantes.sort((a, b) =>
+                    (Number(a.esNC) - Number(b.esNC))
+                    || a.serie.localeCompare(b.serie, 'es')
+                    || (a.numero - b.numero),
+                )
             }
 
             let totBase      = 0

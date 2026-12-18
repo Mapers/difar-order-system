@@ -114,6 +114,9 @@ export function ExcelExportButton({
 
             type Fila = {
                 fechaOrden: number
+                esNC      : boolean  // true = Nota de Crédito (para ordenar: facturas antes que NC)
+                serie     : string
+                numero    : number
                 row       : Record<string, string | number>
                 anulado   : boolean
                 negativo  : boolean
@@ -144,6 +147,9 @@ export function ExcelExportButton({
 
                 filas.push({
                     fechaOrden: parseFecha(c.fecha_envio),
+                    esNC      : c.tipoNC === 'nota_credito' || Number(c.tipo_comprobante) === 7,
+                    serie     : String(c.serie ?? ''),
+                    numero    : Number(c.numero) || 0,
                     anulado   : c.anulado,
                     negativo  : hasNC,
                     row: {
@@ -176,6 +182,9 @@ export function ExcelExportButton({
                     const hasOriginal = !!(rv.SerieDocOriginal && rv.NumeroDocOriginal)
                     filas.push({
                         fechaOrden: parseFecha(rv.Fecha),
+                        esNC      : String(rv.Doc) === '07',
+                        serie     : String(rv.Serie ?? ''),
+                        numero    : Number(rv.NroDesde) || 0,
                         anulado   : false,
                         negativo  : false,
                         row: {
@@ -202,7 +211,13 @@ export function ExcelExportButton({
                 }
             }
 
-            filas.sort((a, b) => a.fechaOrden - b.fechaOrden)
+            // Orden por DOCUMENTO (pedido del usuario): primero las facturas (y boletas) por serie
+            // (F001 antes que F002) y número; luego las Notas de Crédito, igual por serie y número.
+            filas.sort((a, b) =>
+                (Number(a.esNC) - Number(b.esNC))
+                || a.serie.localeCompare(b.serie, 'es')
+                || (a.numero - b.numero),
+            )
 
             // No se descartan filas en silencio: en un registro de ventas el
             // usuario tiene que saber que hubo repetidos.
