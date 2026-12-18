@@ -1337,7 +1337,7 @@ export default function SeccionVendedor({
                                     <label className="block text-xs font-semibold">Observación para Contabilidad</label>
                                     <textarea className="w-full rounded-md border bg-background p-2 text-xs" rows={4} maxLength={500}
                                               value={obsContable} onChange={ev => { setObsEditada(true); setObsContable(ev.target.value) }} />
-                                    <p className="text-[11px] text-muted-foreground">Las facturas de esos depósitos deben quedar canceladas (el servidor lo revisa).</p>
+                                    <p className="text-[11px] text-muted-foreground">Hasta S/ 0.50 por depósito (el servidor lo revisa).</p>
                                 </>
                             ) : (
                                 <p className="text-xs text-muted-foreground">Sin excedentes no aplicables: se envía normal, sin observación.</p>

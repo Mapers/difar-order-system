@@ -124,6 +124,6 @@ test('al enviar: el sobrante del vendedor hasta S/ 0.50 es declarable; mas, bloq
 
 test('observacion por defecto igual a la del servidor', () => {
     assert.equal(observacionPorDefecto([{ operacion: '8396', saldo: 0.04 }, { operacion: '13784', saldo: 0.4 }]),
-        'Excedente no aplicable de depósitos por S/ 0.44 (Op. 8396: S/ 0.04; Op. 13784: S/ 0.40). Las facturas quedaron canceladas; '
-        + 'el sobrante no se puede aplicar (redondeo del depósito en agente o banco) y no queda como saldo a favor. Registrar en 7590102 Ingresos por redondeo.')
+        'Excedente no aplicable de depósitos por S/ 0.44 (Op. 8396: S/ 0.04; Op. 13784: S/ 0.40). '
+        + 'El sobrante no se puede aplicar (redondeo del depósito en agente o banco) y no queda como saldo a favor. Registrar en 7590102 Ingresos por redondeo.')
 })

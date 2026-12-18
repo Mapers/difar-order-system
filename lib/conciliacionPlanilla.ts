@@ -10,7 +10,7 @@
  *    como anticipo 13 OP <operación> en la cuenta 122.
  *  - Depósito del VENDEDOR: debe quedar aplicado por completo; un sobrante es una diferencia a revisar, no un anticipo.
  *  - Excedente no aplicable (18/12/2026, ver 08_redondeo_depositos.sql): al enviar, el vendedor puede declarar hasta
- *    S/ 0.50 de sobrante de un depósito (del vendedor o del cliente, con todas sus facturas canceladas) que ya no se
+ *    S/ 0.50 de sobrante de un depósito (del vendedor o del cliente; la factura puede quedar con saldo) que ya no se
  *    puede aplicar (redondeo del agente o banco). No es saldo a favor ni diferencia; Libro Caja lo abona a 7590102
  *    Ingresos por redondeo y la planilla va con una observación para Contabilidad. No es obligatorio: el sobrante del
  *    cliente puede quedar como saldo a favor de él.
@@ -248,6 +248,6 @@ export function observacionPorDefecto(items: { operacion: string; saldo: number 
     const total = soles(items.reduce((s, x) => s + cent(x.saldo), 0))
     const fmt = (v: number) => `S/ ${v.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
     return `Excedente no aplicable de depósitos por ${fmt(total)} (${items.map(x => `Op. ${x.operacion}: ${fmt(x.saldo)}`).join('; ')}). `
-        + 'Las facturas quedaron canceladas; el sobrante no se puede aplicar (redondeo del depósito en agente o banco) y no queda '
+        + 'El sobrante no se puede aplicar (redondeo del depósito en agente o banco) y no queda '
         + `como saldo a favor. Registrar en ${cuenta} Ingresos por redondeo.`
 }

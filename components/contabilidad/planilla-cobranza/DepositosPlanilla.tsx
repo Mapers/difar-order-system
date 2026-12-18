@@ -188,7 +188,7 @@ export default function DepositosPlanilla({ conciliacion, bancos }: {
                 </p>
                 {c.totales.noAplicables > 0.004 && (
                     <span className="inline-flex items-center gap-1 rounded-full border border-sky-300 bg-sky-50 px-2.5 py-0.5 text-[11px] font-bold text-sky-700 dark:border-sky-800 dark:bg-sky-950 dark:text-sky-300"
-                          title="Centavos de más que el vendedor declaró no aplicables (redondeo del depósito en agente o banco), con las facturas canceladas: van a la cuenta 7590102, no son saldo a favor">
+                          title="Centavos de más que el vendedor declaró no aplicables (redondeo del depósito en agente o banco): van a la cuenta 7590102, no son saldo a favor">
                         Excedente no aplicable: {fmtMoney(c.totales.noAplicables)} → cta 7590102
                     </span>
                 )}
