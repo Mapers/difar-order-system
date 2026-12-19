@@ -24,6 +24,8 @@ interface Props {
     grupos?: GrupoInforme[]
     pie?: FilaPie[]
     sinTotal?: boolean
+    /** 'clasico' (por defecto) conserva el look sobrio; 'vistoso' aplica color y más diseño. */
+    estilo?: 'clasico' | 'vistoso'
 }
 
 /** Peso de ancho de cada tipo de columna; se reparte el ancho de la página en esa proporción. */
@@ -37,7 +39,7 @@ const PESO: Record<TipoColumna, number> = {
  * encabezado de tabla gris, filas con separador, negativos en rojo y franja de totales con el color principal).
  * Las columnas son las mismas del informe en pantalla y del Excel.
  */
-export function ExportarPdfInforme({ titulo, subtitulo, nombreArchivo, columnas, filas, moneda, grupos, pie = [], sinTotal }: Props) {
+export function ExportarPdfInforme({ titulo, subtitulo, nombreArchivo, columnas, filas, moneda, grupos, pie = [], sinTotal, estilo = 'clasico' }: Props) {
     const [abierto, setAbierto] = useState(false)
     const muchas = columnas.length > 7
     const DEFECTO: OpcionesPdfReporte = {
@@ -56,6 +58,9 @@ export function ExportarPdfInforme({ titulo, subtitulo, nombreArchivo, columnas,
     const generar = async (op: OpcionesPdfReporte): Promise<Uint8Array> => {
         const datos = filas ?? []
         const principal = hexARgb(op.color)
+        const vistoso = estilo === 'vistoso'
+        const blanco = rgb(1, 1, 1)
+        const cebra = rgb(0.965, 0.975, 0.99)
         const pdfDoc = await crearPdfReporte(op.tamanoLetra)
         const font = await pdfDoc.embedFont(StandardFonts.Helvetica)
         const bold = await pdfDoc.embedFont(StandardFonts.HelveticaBold)
@@ -94,8 +99,8 @@ export function ExportarPdfInforme({ titulo, subtitulo, nombreArchivo, columnas,
         }
 
         const encabezadoTabla = () => {
-            page.drawRectangle({ x: M, y: y - 4, width: ancho, height: 14, color: rgb(0.9, 0.9, 0.9) })
-            fila(columnas.map(c => c.titulo), bold, size)
+            page.drawRectangle({ x: M, y: y - 4, width: ancho, height: 14, color: vistoso ? principal : rgb(0.9, 0.9, 0.9) })
+            fila(columnas.map(c => c.titulo), bold, size, vistoso ? blanco : rgb(0, 0, 0))
             y -= 15
         }
 
@@ -128,16 +133,26 @@ export function ExportarPdfInforme({ titulo, subtitulo, nombreArchivo, columnas,
         }
 
         const importe = columnas.find(c => c.movil === 'importe')
+        let filaIdx = 0
         for (const reng of armarRenglones(columnas, datos, grupos)) {
-            if (reng.tipo === 'grupo') { filaEtiqueta(reng.texto, reng.valores, rgb(0.91, 0.94, 0.98)); continue }
-            if (reng.tipo === 'subtotal') { filaEtiqueta(reng.texto, reng.valores, rgb(0.95, 0.95, 0.95)); continue }
+            if (reng.tipo === 'grupo') {
+                filaIdx = 0
+                filaEtiqueta(reng.texto, reng.valores, vistoso ? principal : rgb(0.91, 0.94, 0.98), vistoso ? blanco : rgb(0, 0, 0))
+                continue
+            }
+            if (reng.tipo === 'subtotal') {
+                filaEtiqueta(reng.texto, reng.valores, vistoso ? aclarar(principal, 0.8) : rgb(0.95, 0.95, 0.95), vistoso ? principal : rgb(0, 0, 0))
+                continue
+            }
             const f = reng.fila
             salto(13)
+            if (vistoso && filaIdx % 2 === 1) page.drawRectangle({ x: M, y: y - 4, width: ancho, height: 12, color: cebra })
+            filaIdx++
             const negativo = importe ? Number(valorDe(importe, f)) < 0 : false
             const alerta = columnas.some(c => c.alerta?.(f))
             fila(columnas.map(c => formatearCelda(c, f, moneda)), font, size,
                 negativo || alerta ? rgb(0.75, 0.1, 0.1) : rgb(0, 0, 0))
-            page.drawLine({ start: { x: M, y: y - 4 }, end: { x: W - M, y: y - 4 }, thickness: 0.4, color: rgb(0.85, 0.85, 0.85) })
+            page.drawLine({ start: { x: M, y: y - 4 }, end: { x: W - M, y: y - 4 }, thickness: 0.4, color: vistoso ? aclarar(principal, 0.6) : rgb(0.85, 0.85, 0.85) })
             y -= 12
         }
 
@@ -145,7 +160,7 @@ export function ExportarPdfInforme({ titulo, subtitulo, nombreArchivo, columnas,
         if (!sinTotal && columnas.some(c => c.total)) {
             salto(30)
             y -= 4
-            page.drawRectangle({ x: M, y: y - 8, width: ancho, height: 18, color: aclarar(principal, 0.85), borderColor: principal, borderWidth: 0.8 })
+            page.drawRectangle({ x: M, y: y - 8, width: ancho, height: 18, color: vistoso ? principal : aclarar(principal, 0.85), borderColor: principal, borderWidth: 0.8 })
             let x = M + 3
             columnas.forEach((c, i) => {
                 let txt = ''
@@ -154,7 +169,7 @@ export function ExportarPdfInforme({ titulo, subtitulo, nombreArchivo, columnas,
                 if (txt) {
                     const s = truncarPdf(txt, (i === 0 ? cols[0] + cols[1] : cols[i]) - 4, size + 0.4, bold)
                     const tx = i === 0 ? x : x + cols[i] - bold.widthOfTextAtSize(s, size + 0.4) - 3
-                    page.drawText(s, { x: tx, y: y - 2, size: size + 0.4, font: bold, color: principal })
+                    page.drawText(s, { x: tx, y: y - 2, size: size + 0.4, font: bold, color: vistoso ? blanco : principal })
                 }
                 x += cols[i]
             })
