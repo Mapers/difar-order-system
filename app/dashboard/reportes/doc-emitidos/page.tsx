@@ -60,13 +60,12 @@ const GRUPO_CLIENTE: GrupoInforme = {
 }
 
 const hoy = () => new Date().toISOString().slice(0, 10)
-const inicioMes = () => { const d = new Date(); return new Date(d.getFullYear(), d.getMonth(), 1).toISOString().slice(0, 10) }
 
 export default function DocsEmitidosVendedorPage() {
     const [vendedores, setVendedores] = useState<Vendedor[]>([])
     const [vendedor, setVendedor] = useState<string>('')
     const [abierto, setAbierto] = useState(false)
-    const [desde, setDesde] = useState<string>(inicioMes())
+    const [desde, setDesde] = useState<string>(hoy())
     const [hasta, setHasta] = useState<string>(hoy())
     const [filas, setFilas] = useState<FilaInforme[] | null>(null)
     const [cargando, setCargando] = useState(false)
