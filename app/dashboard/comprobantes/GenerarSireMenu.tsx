@@ -41,7 +41,7 @@ const CABECERA_XLSX = [
     'Fecha Emisión Doc Modificado', 'Tipo CP Modificado', 'Serie CP Modificado',
     'Nro CP Modificado', 'ID Proyecto Operadores Atribución', 'Tipo de Nota',
     'Est. Comp', 'Valor FOB Embarcado', 'Valor OP Gratuitas', 'Tipo Operación',
-    'DAM / CP', 'CAR SUNAT', 'Column1',
+    'DAM / CP', 'CAR SUNAT', 'Column1', 'Column2',
 ]
 
 const NUMEROS_CAMPO = [
@@ -49,12 +49,23 @@ const NUMEROS_CAMPO = [
     '4', '5', '6', '', '7', '8',
     '9', '', '10',
     '11', '12', '', '13', '14', '15', '', '16', '17', '18', '', '19',
-    '20', '21', '', '22', '23', '24', '', '25', '26', '27', '28', '29', '30', '31', '32',
+    '20', '21', '', '22', '23', '24', '', '25', '26', '27', '28', '29', '30', '31', '32', '33',
 ]
 
 const n2 = (v: any) => {
     const x = Number(v)
     return isNaN(x) ? 0 : Number(x.toFixed(2))
+}
+
+// MySQL devuelve algunas columnas varchar con colación binaria como Buffer; al
+// viajar como JSON llegan como { type:'Buffer', data:[...] } y String() da
+// "[object Object]". Esto las decodifica de vuelta a texto.
+const aTexto = (v: any): string => {
+    if (v == null) return ''
+    if (typeof v === 'object' && v.type === 'Buffer' && Array.isArray(v.data)) {
+        return String.fromCharCode(...v.data)
+    }
+    return String(v)
 }
 
 const aFechaLocal = (v: string | null | undefined): Date | null => {
@@ -153,7 +164,7 @@ function armarFila(c: Comprobante, cuo: number, periodo: string) {
         serieCPMod:     esNC ? (c.ref_serie ?? '') : '',
         nroCPMod:       esNC ? (c.ref_numero ?? '') : '',
         idProyecto:     '',
-        tipoNota:       esNC ? String((c as any).motivo_sunat ?? '') : '',
+        tipoNota:       esNC ? aTexto((c as any).motivo_sunat) : '',
         estComp:        '1',
         valorFob:       0,
         valorGratuitas: anulado ? 0 : gratuito,
@@ -244,21 +255,27 @@ export function GenerarSireMenu({ data = [], filters }: GenerarSireMenuProps) {
             ws.getRow(2).font = { bold: true, size: 9 }
 
             for (const f of filas()) {
-                ws.addRow([
+                // NOTA: el Archivo de Reemplazo de SUNAT (42 columnas) NO lleva columna
+                // ISC; va directo de Mto Inafecto a BI Grav IVAP. Incluirla corría Total,
+                // Moneda y todo lo demás una columna. (El TXT PLE sí lleva ISC.)
+                const row = ws.addRow([
                     Number(f.cuo), f.ruc, f.entidad, f.periodo, '',
                     fechaSerial(f.fechaEmision), f.fechaVcto,
                     Number(f.tipoCP), f.serie, f.numero, f.numeroFinal,
                     Number(f.tipoDocIdent), f.nroDocIdent, f.cliente,
                     f.valorExport, f.biGravada, f.dsctoBI, f.igvIpm, f.dsctoIGV,
-                    f.exonerado, f.inafecto, f.isc, f.biIvap, f.ivap, f.icbper,
+                    f.exonerado, f.inafecto, f.biIvap, f.ivap, f.icbper,
                     f.otrosTributos, f.total,
                     f.moneda, f.tipoCambio,
                     fechaSerial(f.fechaDocMod), f.tipoCPMod, f.serieCPMod, f.nroCPMod,
                     f.idProyecto, f.tipoNota, f.estComp,
                     f.valorFob, f.valorGratuitas,
                     '',
-                    f.dam, f.carSunat, '',
+                    f.dam, f.carSunat, '', '',
                 ])
+                // Mostrar las fechas como fecha (si no, Excel muestra el nro de serie 46356).
+                row.getCell(6).numFmt  = 'dd/mm/yyyy'   // Fecha de emisión
+                row.getCell(29).numFmt = 'dd/mm/yyyy'   // Fecha Doc Modificado
             }
 
             ws.columns.forEach(col => { col.width = 18 })

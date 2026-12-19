@@ -20,6 +20,14 @@
 ## Dependencia backend (ya desplegada en difar2025)
 El SP `sp_ws_buscar_compr_emitidos_advance` **ahora devuelve la columna `total_gratuito`** (cambio aditivo, no altera valores existentes ni la pantalla). Documentado en el repo backend: `cambios/2026-12-19_fix_bonificado_base_igv_registro_ventas/`.
 
+## Correcciones adicionales del XLSX de reemplazo (mismo día)
+Al contrastar el XLSX generado contra `Reemplaza_VENTAS_ENERO.xlsx` (42 columnas) salieron 3 bugs más, todos en `GenerarSireMenu.tsx`:
+1. **"[object Object]" en Tipo de Nota:** `motivo_sunat` (varchar con colación binaria) llega de MySQL como Buffer y, al serializarse a JSON, el front recibe `{type:'Buffer',data:[...]}`; `String()` daba "[object Object]". Se agregó el helper `aTexto()` que lo decodifica (→ "04"). Corrige XLSX y TXT.
+2. **Columna ISC de más:** el `addRow` del XLSX incluía `f.isc`, pero el Archivo de Reemplazo de SUNAT **no tiene columna ISC** (va de Mto Inafecto a BI Grav IVAP). Eso corría Total, Moneda y todo lo demás +1 columna. Se quitó `f.isc` del XLSX (el TXT PLE sí lleva ISC y se mantiene). Cabecera y fila de números ampliadas a 42 (`Column2` / campo `33`).
+3. **Fecha como número de serie (46356):** el XLSX escribía el serial sin formato. Se agregó `numFmt='dd/mm/yyyy'` a las celdas de fecha (col 6 y 29) para que Excel las muestre como fecha.
+
+Validado generando el XLSX real con la data del SP (round-trip JSON): 42 columnas, Total en col26, Moneda en col27, Tipo de Nota "04", fecha 05/11/2026, OP Gratuitas 32.88.
+
 ## Validación
 Simulación de `armarFila` contra la data real del SP = propuesta de SUNAT, al céntimo:
 - F001-13242: 312.52 / 56.26 / Op.Grat 32.88 / 329.98 ✅
