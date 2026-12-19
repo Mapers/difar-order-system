@@ -3,7 +3,7 @@
 import { useState, useCallback } from "react"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
-import {FileText, Plus, Truck, Settings, CreditCard, Target, FlaskConical, Hash, Landmark, MessageCircle, Pill, Calculator, Images} from "lucide-react" // Se agregó Pill
+import {FileText, Plus, Truck, Settings, CreditCard, Target, FlaskConical, Hash, Landmark, MessageCircle, Pill, Calculator, Images, Smartphone} from "lucide-react" // Se agregó Pill
 import AppConfigSection from "@/components/configuraciones/AppConfigSection";
 import SequentialSection from "@/components/configuraciones/SequentialSection";
 import ClientConditionsSection from "@/components/configuraciones/ClientConditionsSection";
@@ -14,6 +14,7 @@ import ClienteReferenciaSection from "@/components/configuraciones/ClienteRefere
 import WhatsappSection from "@/components/configuraciones/WhatsappSection";
 import SustitutosSection from "@/components/configuraciones/SustitutosSection";
 import CostosSection from "@/components/configuraciones/CostosSection";
+import AccesosAppClientesSection from "@/components/configuraciones/AccesosAppClientesSection";
 
 const sections = [
     {
@@ -87,6 +88,13 @@ const sections = [
         color: "amber"
     },
     {
+        id: "accesos_app_clientes",
+        title: "Accesos App Clientes",
+        description: "Aprobar o retirar el acceso de clientes a cliente.difar.click",
+        icon: Smartphone,
+        color: "emerald"
+    },
+    {
         id: "cliente_referencias",
         title: "Referencias de Dirección",
         description: "Imágenes de la fachada y puntos de referencia por cliente",
@@ -112,6 +120,7 @@ const iconColorMap: Record<string, string> = {
     laboratorios: 'text-sky-600',
     sustitutos: 'text-indigo-600',
     lineas_credito: "text-amber-600",
+    accesos_app_clientes: "text-emerald-600",
     cliente_referencias: "text-rose-600",
     whatsapp: "text-green-600",
 }
@@ -126,6 +135,7 @@ const activeBgMap: Record<string, string> = {
     laboratorios: 'bg-sky-50 border-sky-500 text-sky-700',
     sustitutos: 'bg-indigo-50 border-indigo-500 text-indigo-700',
     lineas_credito: "bg-amber-50 border-amber-500 text-amber-700",
+    accesos_app_clientes: "bg-emerald-50 border-emerald-500 text-emerald-700",
     cliente_referencias: "bg-rose-50 border-rose-500 text-rose-700",
     whatsapp: "bg-green-50 border-green-500 text-green-700",
 }
@@ -140,6 +150,7 @@ const activeIconBg: Record<string, string> = {
     laboratorios: 'bg-sky-100 text-sky-600',
     sustitutos: 'bg-indigo-100 text-indigo-600',
     lineas_credito: "bg-amber-100 text-amber-600",
+    accesos_app_clientes: "bg-emerald-100 text-emerald-600",
     cliente_referencias: "bg-rose-100 text-rose-600",
     whatsapp: "bg-green-100 text-green-600",
 }
@@ -155,14 +166,14 @@ export default function ConfiguracionesPage() {
     const currentSectionData = sections.find(s => s.id === activeSection)
 
     return (
-        <div className="grid gap-6">
+        <div className="grid grid-cols-1 gap-6">
             <div className="flex flex-col gap-2">
                 <h1 className="text-3xl font-bold tracking-tight text-foreground">Configuraciones del Sistema</h1>
                 <p className="text-muted-foreground">Administra los parámetros base, secuenciales y guías del aplicativo</p>
             </div>
 
-            <div className="flex flex-col lg:flex-row gap-6">
-                <div className="lg:w-1/4">
+            <div className="flex min-w-0 flex-col lg:flex-row gap-6">
+                <div className="min-w-0 lg:w-1/4">
                     <Card>
                         <CardContent className="p-0">
                             <div className="space-y-1">
@@ -194,7 +205,7 @@ export default function ConfiguracionesPage() {
                     </Card>
                 </div>
 
-                <div className="lg:w-3/4">
+                <div className="min-w-0 lg:w-3/4">
                     <Card>
                         <CardHeader className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
                             <div className="space-y-1">
@@ -222,12 +233,14 @@ export default function ConfiguracionesPage() {
                                                                 ? "Carga el costo unitario por periodo. El reporte de ventas lo usa en vez del costo del kardex."
                                                             : activeSection === "whatsapp"
                                                                 ? "Registra los números de WhatsApp que recibirán notificaciones de ventas."
+                                                            : activeSection === "accesos_app_clientes"
+                                                                ? "Clientes que pidieron entrar a la app. Compara sus datos con la ficha del maestro antes de aprobar."
                                                             : activeSection === "cliente_referencias"
                                                                 ? "Carga las imágenes de referencia de la dirección de cada cliente. Se ven junto al mapa en la página Clientes."
                                                                 : `Configura la numeración para ${activeSection === "secuenciales" ? "facturas y boletas" : "guías de remisión"}`}
                                 </CardDescription>
                             </div>
-                            {activeSection !== 'lineas_credito' && activeSection !== 'cliente_referencias' && openModalFn !== null && (
+                            {activeSection !== 'lineas_credito' && activeSection !== 'cliente_referencias' && activeSection !== 'accesos_app_clientes' && openModalFn !== null && (
                               <Button
                                 onClick={() => openModalFn()}
                                 className="flex items-center gap-2 w-full sm:w-auto"
@@ -244,6 +257,8 @@ export default function ConfiguracionesPage() {
                                 <ClientConditionsSection onOpenModalChange={handleSetOpenModalFn} />
                             ) : activeSection === 'lineas_credito' ? (
                                 <CreditLineSection onOpenModalChange={handleSetOpenModalFn} />
+                            ) : activeSection === 'accesos_app_clientes' ? (
+                                <AccesosAppClientesSection onOpenModalChange={handleSetOpenModalFn} />
                             ) : activeSection === 'cliente_referencias' ? (
                                 <ClienteReferenciaSection onOpenModalChange={handleSetOpenModalFn} />
                             ) : activeSection === "metas" ? (

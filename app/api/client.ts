@@ -63,7 +63,7 @@ const apiClient = axios.create({
 // almacen: Ingresos y Salidas de almacén (17/11/2026), permiso por menú en todas sus rutas.
 // Línea de crédito (16/12/2026): ver, editar y cargar líneas y el crédito del cliente piden sesión.
 // reportes/docs-emitidos (18/12/2026): su endpoint exige sesión (crearRequiereSesion), así que se le adjunta el token.
-const RUTAS_CON_SESION = /^\/?(amortizacion|planilla-cobranza|recibos|cobranza|usuarios|roles|contabilidad\/caja|contabilidad\/compras|contabilidad\/ventas-app|contabilidad\/actualizacion-contable|contabilidad\/sire-ventas|contabilidad\/sire-compras|contabilidad\/borradores|almacen|hoja-blanco|admin\/update-credit-line|admin\/credit-lines|admin\/credit-line-details|clientes\/credito|reportes\/docs-emitidos)(\/|\?|$)/;
+const RUTAS_CON_SESION = /^\/?(amortizacion|planilla-cobranza|recibos|cobranza|usuarios|roles|contabilidad\/caja|contabilidad\/compras|contabilidad\/ventas-app|contabilidad\/actualizacion-contable|contabilidad\/sire-ventas|contabilidad\/sire-compras|contabilidad\/borradores|almacen|hoja-blanco|admin\/update-credit-line|admin\/credit-lines|admin\/credit-line-details|clientes\/credito|reportes\/docs-emitidos|cliente-app\/admin)(\/|\?|$)/;
 
 apiClient.interceptors.request.use((config) => {
   try {
