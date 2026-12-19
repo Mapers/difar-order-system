@@ -93,12 +93,26 @@ const tipoCP = (t: any): string => String(t ?? '').padStart(2, '0')
 
 const esNotaCredito = (c: Comprobante) => Number(c.tipo_comprobante) === 7
 
+/** Periodo YYYYMM de una fecha ISO (yyyy-mm-dd); '' si no se puede derivar. */
+const periodoDe = (v: string | null | undefined): string => {
+    const m = String(v || '').match(/^(\d{4})-(\d{2})/)
+    return m ? m[1] + m[2] : ''
+}
+
 function armarFila(c: Comprobante, cuo: number, periodo: string) {
     const esNC = esNotaCredito(c)
 
-    const anulado   = Boolean(c.anulado)
-    const biGravada = anulado ? 0 : n2(c.total_gravada)
-    const igvIpm    = anulado ? 0 : n2(c.total_igv)
+    const anulado  = Boolean(c.anulado)
+    // SUNAT pide la base e IGV CON la operación gratuita incluida (bonificado),
+    // y además declararla aparte en "Valor OP Gratuitas".
+    const gratuito = n2((c as any).total_gratuito)
+    // NC que modifica un comprobante de un PERIODO ANTERIOR: la BI Gravada y el
+    // IGV van en 0 (solo se reporta el Total negativo); SUNAT lo exige así.
+    const esNCpasada = esNC && periodoDe(c.ref_fecha) !== '' && periodoDe(c.ref_fecha) < periodo
+    const enCero     = anulado || esNCpasada
+
+    const biGravada = enCero ? 0 : n2(n2(c.total_gravada) + gratuito)
+    const igvIpm    = enCero ? 0 : n2(n2(c.total_igv) + gratuito * 0.18)
     const total     = anulado ? 0 : n2(c.total)
     const exonerado = anulado ? 0 : n2((c as any).total_exonerada)
     const inafecto  = anulado ? 0 : n2((c as any).total_inafecta)
@@ -142,7 +156,7 @@ function armarFila(c: Comprobante, cuo: number, periodo: string) {
         tipoNota:       esNC ? String((c as any).motivo_sunat ?? '') : '',
         estComp:        '1',
         valorFob:       0,
-        valorGratuitas: 0,
+        valorGratuitas: anulado ? 0 : gratuito,
         tipoOperacion:  '101',
         dam:            '',
         carSunat:       '',

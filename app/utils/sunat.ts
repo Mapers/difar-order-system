@@ -90,7 +90,7 @@ const DESCONOCIDO: EstadoSunatConfig = {
 
 const DESTACABLES: readonly string[] = ['101', '103', '104', '105', '108']
 
-const EXPORTABLES: readonly string[] = ['101', '102', '103', '105']
+const EXPORTABLES: readonly string[] = ['101', '102', '103', '105', '108']
 
 function normalizar(codigo: string | number | null | undefined): string | null {
     if (codigo === null || codigo === undefined) return null
