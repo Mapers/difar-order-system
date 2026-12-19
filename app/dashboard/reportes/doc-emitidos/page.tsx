@@ -176,7 +176,7 @@ export default function DocsEmitidosVendedorPage() {
 
                         <div className="flex items-end gap-2 md:ml-auto">
                             <ExportarPdfInforme titulo="Documentos Emitidos por Vendedor" subtitulo={periodo}
-                                                nombreArchivo={nombreArchivo} columnas={COLUMNAS} filas={filas} moneda="S/" grupos={[GRUPO_CLIENTE]} />
+                                                nombreArchivo={nombreArchivo} columnas={COLUMNAS} filas={filas} moneda="S/" grupos={[GRUPO_CLIENTE]} estilo="vistoso" />
                             <ExportarExcelInforme titulo="Documentos Emitidos por Vendedor" subtitulo={periodo}
                                                   nombreArchivo={nombreArchivo} columnas={COLUMNAS} filas={filas} moneda="S/" grupos={[GRUPO_CLIENTE]} />
                         </div>
