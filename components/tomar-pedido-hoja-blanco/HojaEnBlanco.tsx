@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
-import { ArrowLeftRight, BookOpen, Building2, CalendarClock, Check, CheckCircle2, Coins, Eraser, FilePlus2, FileText, Hash, Loader2, MessageSquareText, Package, Pencil, Percent, Plus, Printer, Receipt, RefreshCw, Save, Search, Target, Trash2, User, UserCheck } from "lucide-react"
+import { ArrowLeftRight, BookOpen, Building2, CalendarClock, Check, CheckCircle2, Coins, Eraser, FilePlus2, FileText, Hash, Loader2, MessageSquareText, Package, Pencil, Percent, Plus, Printer, Receipt, RefreshCw, Save, Search, Target, Trash2, Truck, User, UserCheck } from "lucide-react"
 import InlineAutocomplete from "@/components/tomar-pedido/InlineAutocomplete"
 import { cn } from "@/lib/utils"
 import { toast } from "@/app/hooks/useToast"
@@ -98,10 +98,27 @@ interface LineaDetalle {
     TipoPrecio?: PriceType
     // Texto tal como se escribe en "Personalizado" (para poder escribir "7." o "7.5")
     PUTexto?: string
+    // Línea de flete (servicio): se agrega con el botón "Agregar flete", no por el buscador.
+    EsFlete?: boolean
 }
 const lineaVacia = (centro = "", cuenta = ""): LineaDetalle => ({
     idArticulo: "", CodigoArticulo: "", Articulo: "", Cantidad: 1, PU: 0, Afecto: true,
     CuentaContab: cuenta, CentroCostos: centro, Lote: "", Lotes: [], CuentaManual: false, CentroManual: false,
+})
+
+// Flete como ítem adicional. Reutiliza el artículo de servicio ya existente
+// (IdArticulo 1573, código 990000009). Al ser servicio (TipoExistencia 99, Kardex=1)
+// la centralización NO lo mueve en el kardex de inventario: solo suma a la venta,
+// el IGV y el asiento. No requiere stock ni lote. Es editable (monto) como cualquier línea.
+const COD_ARTICULO_FLETE = "990000009"
+const ID_ARTICULO_FLETE = 1573
+const NOMBRE_FLETE = "FLETE POR ENVIO DE MERCADERIA"
+const esLineaFlete = (l: LineaDetalle) => l.EsFlete === true || l.CodigoArticulo === COD_ARTICULO_FLETE
+const lineaFlete = (centro = "", cuenta = ""): LineaDetalle => ({
+    idArticulo: String(ID_ARTICULO_FLETE), CodigoArticulo: COD_ARTICULO_FLETE,
+    Articulo: `${COD_ARTICULO_FLETE} - ${NOMBRE_FLETE}`, Cantidad: 1, PU: 0, Afecto: true,
+    CuentaContab: cuenta, CentroCostos: centro, Lote: "", Lotes: [],
+    CuentaManual: true, CentroManual: false, EsFlete: true,
 })
 const hoy = () => new Date().toISOString().slice(0, 10)
 
@@ -250,6 +267,9 @@ export default function HojaEnBlanco() {
     const [fechaDocOriginal, setFechaDocOriginal] = useState("")
     const [detalle, setDetalle] = useState<LineaDetalle[]>([lineaVacia()])
     const [guardando, setGuardando] = useState(false)
+    // Nº de líneas con artículo que se cargaron al abrir para editar. Si al grabar
+    // se fueran a enviar menos, no se graba: evita perder líneas silenciosamente.
+    const [lineasAlAbrir, setLineasAlAbrir] = useState(0)
 
     const esNotaCreditoDebito = tipoDoc === DOC_NOTA_CREDITO || tipoDoc === DOC_NOTA_DEBITO
     const diasCredito = condicionesReal.find((c) => c.CodigoCondicion === condicion)?.DiasCdto ?? 0
@@ -390,6 +410,19 @@ export default function HojaEnBlanco() {
     const agregarLinea = () => setDetalle((prev) => [...prev, lineaVacia(centroAlmacen, cuentaPorDefecto(true, cuentas))])
     const quitarLinea = (idx: number) => setDetalle((prev) => prev.filter((_, i) => i !== idx))
 
+    // Flete: agrega una línea de servicio ya lista (monto editable). Solo una por comprobante.
+    const agregarFlete = () => {
+        if (detalle.some(esLineaFlete)) {
+            toast({ title: "Flete ya agregado", description: "El comprobante ya tiene una línea de flete.", variant: "destructive" })
+            return
+        }
+        if (detalle.filter((l) => l.idArticulo).length >= MAX_LINEAS) {
+            toast({ title: "Demasiados items", description: `El límite es ${MAX_LINEAS} items por comprobante.`, variant: "destructive" })
+            return
+        }
+        setDetalle((prev) => [...prev, lineaFlete(centroAlmacen, cuentaPorDefecto(true, cuentas))])
+    }
+
     const totales = useMemo(() => {
         let afecto = 0
         let noAfecto = 0
@@ -493,6 +526,7 @@ export default function HojaEnBlanco() {
         setFechaDocOriginal("")
         setSelectedAlmacen(null)
         setDetalle([lineaVacia("", cuentaPorDefecto(true, cuentas))])
+        setLineasAlAbrir(0)
     }
 
     // ── Guardar: POST /hoja-blanco/comprobantes (nuevo) o PUT /:ide (edición) ──
@@ -528,6 +562,17 @@ export default function HojaEnBlanco() {
         const lineas = detalle.filter((l) => l.idArticulo)
         if (lineas.length === 0) {
             toast({ title: "Falta el detalle", description: "Agregue al menos un item.", variant: "destructive" })
+            return
+        }
+        // Consistencia al editar: el SP reinserta TODO el detalle, así que una línea sin
+        // artículo no viajaría y se perdería. Si se enviarían menos líneas de las que se
+        // abrieron, no se graba.
+        if (ide !== null && lineas.length < lineasAlAbrir) {
+            toast({
+                title: "No se guardó para no perder datos",
+                description: `El comprobante tenía ${lineasAlAbrir} línea(s) y se intentan guardar ${lineas.length}. Hay líneas sin artículo identificado; revísalas antes de grabar.`,
+                variant: "destructive",
+            })
             return
         }
         if (lineas.length > MAX_LINEAS) {
@@ -652,7 +697,8 @@ export default function HojaEnBlanco() {
                 }
             })
             setDetalle(lineas.length ? lineas : [lineaVacia(centroPorAlmacen(almacen, centrosCosto), cuentaPorDefecto(true, cuentas))])
-            if (almacen) lineas.forEach((l, i) => { if (l.CodigoArticulo) cargarLotes(i, l.CodigoArticulo, almacen.IdAlmacen) })
+            setLineasAlAbrir(lineas.filter((l) => l.idArticulo).length)
+            if (almacen) lineas.forEach((l, i) => { if (l.CodigoArticulo && !esLineaFlete(l)) cargarLotes(i, l.CodigoArticulo, almacen.IdAlmacen) })
             setBuscarOpen(false)
         } catch (e) {
             toast({ title: "No se pudo abrir", description: mensajeApi(e, "Error al obtener el comprobante."), variant: "destructive" })
@@ -1078,6 +1124,17 @@ export default function HojaEnBlanco() {
                                     <div className="flex flex-col gap-3 md:flex-row md:items-center">
                                         <div className="flex min-w-0 flex-1 items-center gap-3">
                                             <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-muted text-xs font-bold text-muted-foreground">{idx + 1}</span>
+                                            {esLineaFlete(l) ? (
+                                                <div className="flex min-w-0 flex-1 items-center gap-3 rounded-xl border border-amber-200 bg-amber-50 p-2.5 dark:border-amber-900/60 dark:bg-amber-950/30">
+                                                    <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-amber-500">
+                                                        <Truck className="h-4 w-4 text-white" />
+                                                    </div>
+                                                    <div className="min-w-0 flex-1">
+                                                        <p className="truncate text-sm font-semibold text-amber-900 dark:text-amber-200">{NOMBRE_FLETE}</p>
+                                                        <p className="truncate font-mono text-xs text-amber-600 dark:text-amber-400">{COD_ARTICULO_FLETE} · Servicio (sin stock)</p>
+                                                    </div>
+                                                </div>
+                                            ) : (
                                             <button
                                                 type="button"
                                                 onClick={() => abrirBuscadorItem(idx)}
@@ -1108,6 +1165,7 @@ export default function HojaEnBlanco() {
                                                     {l.idArticulo ? "Cambiar" : <Search className="h-4 w-4" />}
                                                 </span>
                                             </button>
+                                            )}
                                         </div>
                                         <div className="flex items-center justify-between gap-2 md:justify-end">
                                             <button
@@ -1176,7 +1234,16 @@ export default function HojaEnBlanco() {
                                             <Label className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">{l.Afecto ? "PU con IGV" : "PU sin IGV"} ({simbolo})</Label>
                                             <Input type="number" min={0} step="0.01" value={l.PU} onChange={(e) => setLinea(idx, { PU: Number(e.target.value), PUTexto: undefined, ...(l.Producto ? { TipoPrecio: "custom" as PriceType } : {}) })} className="h-[62px] text-right font-mono text-base" />
                                         </div>
-                                        <div className="col-span-2 flex min-w-0 flex-col gap-1 lg:col-span-1">
+                                        <div className="col-span-2 flex min-w-0 flex-col gap-1.5 lg:col-span-1">
+                                            {esLineaFlete(l) ? (
+                                                <>
+                                                    <Label className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Lote</Label>
+                                                    <div className="flex min-h-[62px] items-center rounded-xl border border-dashed border-border px-4 text-xs text-muted-foreground">
+                                                        No aplica (servicio)
+                                                    </div>
+                                                </>
+                                            ) : (
+                                            <>
                                             <ComboTile
                                                 label="Lote"
                                                 compacto
@@ -1203,6 +1270,8 @@ export default function HojaEnBlanco() {
                                                     <p className="text-xs font-medium text-amber-600 dark:text-amber-400">La cantidad supera el saldo del lote ({saldo}).</p>
                                                 ) : null
                                             })()}
+                                            </>
+                                            )}
                                         </div>
                                         <div className="col-span-2 lg:col-span-1">
                                             <ComboTile
@@ -1260,16 +1329,30 @@ export default function HojaEnBlanco() {
                             )
                         })}
 
-                        <button
-                            type="button"
-                            onClick={agregarLinea}
-                            className="group flex w-full items-center justify-center gap-3 rounded-xl border-2 border-dashed border-blue-200 p-4 text-sm font-semibold text-blue-600 transition-colors hover:border-blue-400 hover:bg-blue-50/60 disabled:cursor-not-allowed dark:border-blue-900/60 dark:text-blue-400 dark:hover:border-blue-700 dark:hover:bg-blue-950/20"
-                        >
-                            <span className="flex h-8 w-8 items-center justify-center rounded-full bg-blue-600 text-white shadow-sm transition-transform group-hover:scale-110 group-disabled:scale-100">
-                                <Plus className="h-4 w-4" />
-                            </span>
-                            Agregar otro item
-                        </button>
+                        <div className="flex flex-col gap-3 sm:flex-row">
+                            <button
+                                type="button"
+                                onClick={agregarLinea}
+                                className="group flex flex-1 items-center justify-center gap-3 rounded-xl border-2 border-dashed border-blue-200 p-4 text-sm font-semibold text-blue-600 transition-colors hover:border-blue-400 hover:bg-blue-50/60 disabled:cursor-not-allowed dark:border-blue-900/60 dark:text-blue-400 dark:hover:border-blue-700 dark:hover:bg-blue-950/20"
+                            >
+                                <span className="flex h-8 w-8 items-center justify-center rounded-full bg-blue-600 text-white shadow-sm transition-transform group-hover:scale-110 group-disabled:scale-100">
+                                    <Plus className="h-4 w-4" />
+                                </span>
+                                Agregar otro item
+                            </button>
+                            <button
+                                type="button"
+                                onClick={agregarFlete}
+                                disabled={detalle.some(esLineaFlete)}
+                                title={detalle.some(esLineaFlete) ? "El comprobante ya tiene flete" : "Agregar flete como ítem (servicio, afecto a IGV)"}
+                                className="group flex flex-1 items-center justify-center gap-3 rounded-xl border-2 border-dashed border-amber-300 p-4 text-sm font-semibold text-amber-700 transition-colors hover:border-amber-400 hover:bg-amber-50/60 disabled:cursor-not-allowed disabled:opacity-50 dark:border-amber-900/60 dark:text-amber-400 dark:hover:border-amber-700 dark:hover:bg-amber-950/20"
+                            >
+                                <span className="flex h-8 w-8 items-center justify-center rounded-full bg-amber-500 text-white shadow-sm transition-transform group-hover:scale-110 group-disabled:scale-100">
+                                    <Truck className="h-4 w-4" />
+                                </span>
+                                Agregar flete
+                            </button>
+                        </div>
                     </fieldset>
                 </CardContent>
             </Card>
