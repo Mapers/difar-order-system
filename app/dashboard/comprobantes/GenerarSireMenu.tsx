@@ -117,18 +117,22 @@ function armarFila(c: Comprobante, cuo: number, periodo: string) {
     // SUNAT pide la base e IGV CON la operación gratuita incluida (bonificado),
     // y además declararla aparte en "Valor OP Gratuitas".
     const gratuito = n2((c as any).total_gratuito)
-    // NC que modifica un comprobante de un PERIODO ANTERIOR: la BI Gravada y el
-    // IGV van en 0 (solo se reporta el Total negativo); SUNAT lo exige así.
+    // NC que modifica un comprobante de un PERIODO ANTERIOR: SUNAT exige BI Gravada
+    // e IGV en 0, y el importe va en "Dscto BI" y "Dscto IGV / IPM" (así lo trae la
+    // propuesta oficial de SUNAT). Las del mismo periodo van normal en BI/IGV, y las
+    // anuladas van todo en 0.
     const esNCpasada = esNC && periodoDe(c.ref_fecha) !== '' && periodoDe(c.ref_fecha) < periodo
-    const enCero     = anulado || esNCpasada
 
-    const biGravada = enCero ? 0 : n2(n2(c.total_gravada) + gratuito)
-    const igvIpm    = enCero ? 0 : n2(n2(c.total_igv) + gratuito * 0.18)
+    const baseGrav = anulado ? 0 : n2(n2(c.total_gravada) + gratuito)
+    const igvGrav  = anulado ? 0 : n2(n2(c.total_igv) + gratuito * 0.18)
+
+    const biGravada = esNCpasada ? 0 : baseGrav
+    const igvIpm    = esNCpasada ? 0 : igvGrav
+    const dsctoBI   = esNCpasada ? baseGrav : 0
+    const dsctoIGV  = esNCpasada ? igvGrav  : 0
     const total     = anulado ? 0 : n2(c.total)
     const exonerado = anulado ? 0 : n2((c as any).total_exonerada)
     const inafecto  = anulado ? 0 : n2((c as any).total_inafecta)
-    const dsctoBI   = 0
-    const dsctoIGV  = 0
 
     return {
         ruc:            RUC_EMPRESA,
