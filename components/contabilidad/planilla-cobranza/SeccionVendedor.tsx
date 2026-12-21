@@ -37,7 +37,7 @@ import { obtenerInfoDepositos } from '@/components/contabilidad/planilla-cobranz
 import FormularioRegistro, { PreguntaConAyuda, RegistroConVouchers } from '@/components/contabilidad/planilla-cobranza/FormularioRegistro'
 import {
     DepositoRegistro, DepositoServidor, ReciboEfectivo, VoucherCompartido,
-    claveOp, compartidoDe, compartidoDelServidor, conSaldo, delCliente, errorImporteCobrado, mismaOperacion, quedanDe,
+    claveOp, compartidoDe, compartidoDelServidor, conSaldo, delCliente, errorImporteCobrado, mismaOperacion, quedanDe, totalDocumentosPlanilla,
 } from '@/lib/registroPlanilla'
 import ZonaCombobox from "@/components/contabilidad/planilla-cobranza/ZonaComboBox";
 import MiniTabla from "@/components/contabilidad/planilla-cobranza/Minitabla";
@@ -70,6 +70,10 @@ function BadgeCreadoPor({ nombre }: { nombre?: string | null }) {
         </span>
     )
 }
+
+/** Por planilla: lo que queda de cada voucher subido y los sobrantes marcados como excedente no aplicable. */
+const SALDOS_POR_ASIGNAR: { current: Record<number, DepositoRegistro<File>[]> } = { current: {} }
+const EXCEDENTES_NO_APLICABLES: { current: Record<number, Set<string>> } = { current: {} }
 
 interface Props {
     tiposComprobante: TipoComprobante[]
@@ -263,8 +267,9 @@ export default function SeccionVendedor({
     regsRef.current = detalle
 
     // --- Vouchers de la planilla en curso: lo que queda de cada uno y los marcados como excedente no aplicable ---
-    const porAsignarRef = useRef<Record<number, DepositoRegistro<File>[]>>({})
-    const noAplicablesRef = useRef<Record<number, Set<string>>>({})
+    // Viven mientras la página esté cargada (aunque se vaya a otro módulo), como los de la app.
+    const porAsignarRef = SALDOS_POR_ASIGNAR
+    const noAplicablesRef = EXCEDENTES_NO_APLICABLES
     const [, repintar] = useState(0)
     const porAsignar = idPlanilla != null ? porAsignarRef.current[idPlanilla] ?? [] : []
     const noAplicables = idPlanilla != null ? noAplicablesRef.current[idPlanilla] ?? new Set<string>() : new Set<string>()
@@ -350,11 +355,23 @@ export default function SeccionVendedor({
         const todos = [{ registro: r.registro, files: r.files }, ...r.adicionales]
         const error = { motivo: null as string | null }
         let agregados = 0
+        let sinReleer = false
         for (const x of todos) {
             const nuevo = await onAgregarDetalle(id, x.registro, x.files, { silencioso: true, alError: m => { error.motivo = m } })
             if (!nuevo) break
             agregados++
-            if (nuevo.id_detalle != null) regsRef.current = [...regsRef.current, nuevo]
+            if (nuevo.sin_releer) sinReleer = true
+            else if (nuevo.id_detalle != null) regsRef.current = [...regsRef.current, nuevo]
+        }
+        // El servidor guardó pero no devolvió el registro: se vuelve a leer la planilla (como la app).
+        if (sinReleer && agregados === todos.length) {
+            const det = await onRecargarDetalle(id)
+            if (Array.isArray(det)) regsRef.current = det
+            else {
+                setGuardando(false)
+                errorParcial.current = `Se agregaron ${agregados} de ${todos.length} registros. No se pudo cargar el detalle de la planilla.`
+                return null
+            }
         }
         if (agregados === todos.length) {
             setGuardando(false)
@@ -1002,7 +1019,6 @@ export default function SeccionVendedor({
                                 <div className="flex items-center gap-3">
                                     <EstadoPill estado={planillaActiva.estado} size="md" />
                                     <div className="text-right">
-                                        <p className="text-[10px] uppercase text-muted-foreground font-semibold">Total cobrado</p>
                                         <p className="font-mono font-bold text-emerald-600">
                                             {fmtMoney(detalle.reduce((s, r) => s + Number(r.importe_cobrado), 0))}
                                         </p>
@@ -1147,19 +1163,9 @@ export default function SeccionVendedor({
                             </div>
 
                             <div className="flex flex-wrap items-center justify-between gap-3 bg-background border border-border rounded-xl px-4 py-3 shadow-sm">
-                                <div className="flex gap-5">
-                                    <div>
-                                        <p className="text-[10px] uppercase text-muted-foreground font-semibold tracking-wider">Documentos</p>
-                                        <p className="font-mono font-semibold text-blue-800">
-                                            {fmtMoney(totalDocumentos(detalle))}
-                                        </p>
-                                    </div>
-                                    <div>
-                                        <p className="text-[10px] uppercase text-muted-foreground font-semibold tracking-wider">Cobrado</p>
-                                        <p className="font-mono font-semibold text-emerald-600">
-                                            {fmtMoney(detalle.reduce((s, r) => s + Number(r.importe_cobrado), 0))}
-                                        </p>
-                                    </div>
+                                <div className="flex flex-wrap items-center gap-x-5 gap-y-1 text-sm">
+                                    <p className="text-muted-foreground" data-guia="pie-documentos">Documentos {fmtMoney(totalDocumentosPlanilla(detalle))}</p>
+                                    <p className="font-extrabold text-emerald-600" data-guia="pie-cobrado">Cobrado {fmtMoney(detalle.reduce((s, r) => s + Number(r.importe_cobrado), 0))}</p>
                                 </div>
                                 <div className="flex flex-wrap justify-end gap-2">
                                     <Button variant="outline" size="sm" onClick={() => { reiniciarFormulario(); onLimpiar() }} disabled={guardando || enviando} className="text-muted-foreground">

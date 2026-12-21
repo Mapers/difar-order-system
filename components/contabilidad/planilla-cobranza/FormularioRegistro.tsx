@@ -22,7 +22,7 @@ import {
     AlertCircle, Banknote, BadgeCheck, CheckCircle2, Eraser, Eye, FileText, Info, Landmark, Lightbulb,
     Link2, Loader2, Lock, LockOpen, PencilLine, PiggyBank, Plus, Receipt, ScanSearch, Search, Sparkles, Split,
     Upload, User, UserRound, X, ZoomIn,
-    CalendarDays,
+    CalendarDays, Layers,
 } from 'lucide-react'
 import apiClient, { publicApi } from '@/app/api/client'
 import { toast } from '@/app/hooks/useToast'
@@ -34,8 +34,10 @@ import { BuscadorClienteReporte, ClienteBusqueda } from '@/components/reporte/Bu
 import {
     DocumentoCliente, SeleccionarDocumentoModal, porCobrarDoc, yaCobradoDoc,
 } from '@/components/contabilidad/planilla-cobranza/SeleccionarDocumentoModal'
-import { SeleccionarReciboModal, ReciboDocumento } from '@/components/contabilidad/planilla-cobranza/SeleccionarReciboModal'
+import { SeleccionarReciboModal, ReciboDocumento, documentoRecibo } from '@/components/contabilidad/planilla-cobranza/SeleccionarReciboModal'
 import { VisorArchivos } from '@/components/contabilidad/planilla-cobranza/VisorArchivos'
+import { VisorAdjunto } from '@/components/contabilidad/planilla-cobranza/EditorComprobante'
+import { unirImagenes } from '@/components/cobranza/unirImagenes'
 import { ReciboCabecera } from '@/app/types/recibo-cliente-types'
 import {
     CAMPOS_VOUCHER, CampoError, CampoVoucher, DatosVoucher, DepositoRegistro, DepositoServidor, DocKardex, Errores,
@@ -594,7 +596,7 @@ export default function FormularioRegistro({
             importe: Number(doc.saldo_documento ?? doc.importe).toFixed(2),
             numRecibo: numero, cobrado: Number(doc.importe).toFixed(2),
         }))
-        aviso(`Recibo importado: ${numero} · ${doc.abre_documento} ${doc.serie}-${doc.numero_doc}`)
+        aviso(`Recibo importado: ${numero} · ${documentoRecibo(doc)}`)
     }
     const quitarRecibo = (a: Estado): Partial<Estado> => ({
         recibo: null, codigoCliente: null, nombreCliente: '', clienteSel: null, docElegido: false, tipo: null,
@@ -774,35 +776,74 @@ export default function FormularioRegistro({
 
     const inputVoucher = useRef<HTMLInputElement>(null)
     const inputRecibo = useRef<HTMLInputElement>(null)
+    const inputUnir = useRef<HTMLInputElement>(null)
     const puedeSumar = s.vouchers.length + s.extras.length < MAX_VOUCHERS_POR_COBRO
+    const [leyendoVarias, setLeyendoVarias] = useState(false)
 
     /** Archivos elegidos para "Comprobantes de pago": cada uno se suma como otro voucher; no reemplaza al anterior. */
     const alElegirVouchers = async (originales: File[]) => {
-        let validos = await filtrarArchivos(originales)
-        if (validos.length === 0 || !vivo.current) return
-        const a = sRef.current
-        const libres = MAX_VOUCHERS_POR_COBRO - (a.vouchers.length + a.extras.length)
-        if (validos.length > libres) {
-            aviso(`Máximo ${MAX_VOUCHERS_POR_COBRO} vouchers por registro.`)
-            validos = validos.slice(0, Math.max(0, libres))
-            if (validos.length === 0) return
-        }
-        const hojas = validos.map(archivoDe)
-        if (hojas.length === 1 && a.vouchers.length === 0) return cambioVouchers(hojas)
-        await alElegirVarias(hojas)
-    }
-
-    const alElegirFotosRecibo = async (originales: File[]) => {
         const validos = await filtrarArchivos(originales)
         if (validos.length === 0 || !vivo.current) return
-        pon(a => {
-            const lista = [...a.fotosRecibo]
-            for (const f of validos) {
-                if (lista.length >= MAX_FOTOS_RECIBO) { aviso(`Máximo ${MAX_FOTOS_RECIBO} vouchers por registro.`); break }
-                lista.push(archivoDe(f))
-            }
-            return { fotosRecibo: lista, errores: sinErrores(a.errores, 'fotoRecibo') }
-        })
+        const a = sRef.current
+        const hojas = validos.map(archivoDe)
+        if (hojas.length === 1 && a.vouchers.length === 0) return cambioVouchers(hojas)
+        // Mientras se leen, no se puede subir otro (como la app).
+        setLeyendoVarias(true)
+        try { await alElegirVarias(hojas) } finally { if (vivo.current) setLeyendoVarias(false) }
+    }
+
+    /** Suma fotos al recibo validando la cantidad (como `_sumar` de la app). */
+    const sumarFotosRecibo = (nuevas: File[]) => pon(a => {
+        const lista = [...a.fotosRecibo]
+        for (const f of nuevas) {
+            if (lista.length >= MAX_FOTOS_RECIBO) { aviso(`Máximo ${MAX_FOTOS_RECIBO} vouchers por registro.`); break }
+            lista.push(archivoDe(f))
+        }
+        return { fotosRecibo: lista, errores: sinErrores(a.errores, 'fotoRecibo') }
+    })
+    const [uniendoFotos, setUniendoFotos] = useState(false)
+    const [preguntaUnir, setPreguntaUnir] = useState<{ n: number; responder: (unir: boolean | null) => void } | null>(null)
+    const unirFotos = async (fotos: File[]) => {
+        setUniendoFotos(true)
+        const temporales = fotos.map(f => URL.createObjectURL(f))
+        try {
+            const r = await unirImagenes(temporales, 'vertical')
+            if (vivo.current) sumarFotosRecibo([new File([r.archivo], 'comprobante_unido.jpg', { type: 'image/jpeg' })])
+        } catch {
+            aviso('No se pudieron unir las imágenes.')
+        } finally {
+            temporales.forEach(u => URL.revokeObjectURL(u))
+            if (vivo.current) setUniendoFotos(false)
+        }
+    }
+    /** Varias fotos a la vez: se pregunta si van en una sola imagen o por separado; "Unir varias fotos" siempre une. */
+    const alElegirFotosRecibo = async (originales: File[], preguntar = true) => {
+        if (uniendoFotos) return
+        const validos = await filtrarArchivos(originales)
+        if (validos.length === 0 || !vivo.current) return
+        if (validos.length === 1 || validos.some(esPdf)) return sumarFotosRecibo(validos)
+        const libres = MAX_FOTOS_RECIBO - sRef.current.fotosRecibo.length
+        let unir = true
+        if (preguntar && libres >= validos.length) {
+            const r = await new Promise<boolean | null>(responder => setPreguntaUnir({ n: validos.length, responder }))
+            if (r == null || !vivo.current) return
+            unir = r
+        }
+        if (!unir) return sumarFotosRecibo(validos)
+        await unirFotos(validos)
+    }
+    /** Foto del recibo abierta en grande: se puede escribir o resaltar sobre ella, o quitarla. */
+    const [fotoAbierta, setFotoAbierta] = useState<number | null>(null)
+    const cerrarFoto = (editado: File | null) => {
+        const i = fotoAbierta
+        setFotoAbierta(null)
+        if (i == null || !editado) return
+        pon(a => ({ fotosRecibo: a.fotosRecibo.map((f, k) => k === i ? archivoDe(editado) : f) }))
+    }
+    const quitarFoto = () => {
+        const i = fotoAbierta
+        setFotoAbierta(null)
+        if (i != null) pon(a => ({ fotosRecibo: a.fotosRecibo.filter((_, k) => k !== i) }))
     }
 
     // --- Limpiar -----------------------------------------------------------------------------------------------
@@ -1062,6 +1103,22 @@ export default function FormularioRegistro({
 
     return (
         <div data-guia="formulario-registro" className="space-y-4">
+            <VisorAdjunto
+                adjunto={fotoAbierta != null && s.fotosRecibo[fotoAbierta]
+                    ? { url: s.fotosRecibo[fotoAbierta].url, nombre: s.fotosRecibo[fotoAbierta].file.name, esImagen: !esPdf(s.fotosRecibo[fotoAbierta].file) } : null}
+                alCerrar={cerrarFoto} alQuitar={quitarFoto} />
+            <Dialog open={!!preguntaUnir} onOpenChange={o => { if (!o && preguntaUnir) { const r = preguntaUnir.responder; setPreguntaUnir(null); r(null) } }}>
+                <DialogContent className="max-w-sm" data-guia="pregunta-unir-fotos">
+                    <DialogHeader>
+                        <DialogTitle>{preguntaUnir?.n} imágenes</DialogTitle>
+                        <DialogDescription>¿Las unes en una sola imagen (una debajo de otra) o las agregas por separado?</DialogDescription>
+                    </DialogHeader>
+                    <DialogFooter className="gap-2">
+                        <Button variant="ghost" onClick={() => { const r = preguntaUnir!.responder; setPreguntaUnir(null); r(false) }}>Por separado</Button>
+                        <Button data-guia="unir-hojas" onClick={() => { const r = preguntaUnir!.responder; setPreguntaUnir(null); r(true) }}>Unir en una</Button>
+                    </DialogFooter>
+                </DialogContent>
+            </Dialog>
             <SeleccionarReciboModal
                 open={reciboModal} onOpenChange={setReciboModal}
                 idUsuarioWeb={modoAdmin ? undefined : idUsuarioWeb}
@@ -1354,7 +1411,7 @@ export default function FormularioRegistro({
                                                 <p className="flex items-center gap-1 text-sm font-extrabold text-sky-700 dark:text-sky-300">
                                                     <Lock className="h-3.5 w-3.5 shrink-0" /> <span data-guia="recibo-elegido" className="truncate">{s.numRecibo}</span>
                                                 </p>
-                                                <p className="truncate text-xs">{s.recibo.doc.abre_documento} {s.recibo.doc.serie}-{s.recibo.doc.numero_doc}</p>
+                                                <p className="truncate text-xs">{documentoRecibo(s.recibo.doc)}</p>
                                             </>
                                         ) : <p className="text-sm text-muted-foreground">Selecciona un recibo emitido</p>}
                                     </div>
@@ -1429,23 +1486,42 @@ export default function FormularioRegistro({
                         <div className="space-y-2">
                             <p className="text-sm font-bold">Foto del recibo de cobranza</p>
                             <p className="text-xs text-muted-foreground">Sube la foto del recibo que llenaste a mano: es el sustento del efectivo que entregas en la empresa.</p>
-                            <input ref={inputRecibo} type="file" accept={VOUCHER_ACCEPT} multiple className="hidden"
+                            <input ref={inputRecibo} data-guia="input-foto-recibo" type="file" accept={VOUCHER_ACCEPT} multiple className="hidden"
                                    onChange={e => { const f = Array.from(e.target.files || []); e.target.value = ''; alElegirFotosRecibo(f) }} />
-                            <div data-guia="fotos-recibo" className="flex flex-wrap items-center gap-2">
-                                {s.fotosRecibo.map((f, i) => (
-                                    <div key={f.url} className="relative h-20 w-20 overflow-hidden rounded-lg border bg-muted">
-                                        <button type="button" className="flex h-full w-full items-center justify-center" onClick={() => ver(s.fotosRecibo, 'Recibo de cobranza', i)}>
-                                            {f.preview ? <img src={f.preview} alt={f.file.name} className="h-full w-full object-cover" /> : <FileText className="h-6 w-6 text-red-600" />}
-                                        </button>
-                                        <button type="button" title="Quitar" onClick={() => pon(a => ({ fotosRecibo: a.fotosRecibo.filter(x => x !== f) }))}
-                                                className="absolute right-0.5 top-0.5 flex h-5 w-5 items-center justify-center rounded-full bg-black/60 text-white">
-                                            <X className="h-3 w-3" />
-                                        </button>
+                            <input ref={inputUnir} data-guia="input-unir-fotos" type="file" accept="image/*" multiple className="hidden"
+                                   onChange={e => { const f = Array.from(e.target.files || []); e.target.value = ''; alElegirFotosRecibo(f, false) }} />
+                            {s.fotosRecibo.length > 0 && (
+                                <>
+                                    <div data-guia="fotos-recibo" className="flex flex-wrap gap-2.5">
+                                        {s.fotosRecibo.map((f, i) => (
+                                            <button key={f.url} type="button" data-guia={`adjunto-${i}`} onClick={() => setFotoAbierta(i)}
+                                                    className="relative flex h-[88px] w-[88px] items-center justify-center overflow-hidden rounded-xl border bg-muted">
+                                                {f.preview ? (
+                                                    <>
+                                                        <img src={f.preview} alt={f.file.name} className="h-full w-full object-cover" />
+                                                        <ZoomIn className="absolute bottom-1 right-1 h-[18px] w-[18px] text-white drop-shadow" />
+                                                    </>
+                                                ) : (
+                                                    <span className="flex flex-col items-center px-1 text-center">
+                                                        <FileText className="h-6 w-6 text-red-600" />
+                                                        <span className="line-clamp-2 text-[10px] leading-tight">{f.file.name}</span>
+                                                    </span>
+                                                )}
+                                            </button>
+                                        ))}
                                     </div>
-                                ))}
+                                    <p className="text-xs text-muted-foreground">Toca una imagen para verla en grande, hacer zoom o escribir sobre ella.</p>
+                                </>
+                            )}
+                            {uniendoFotos && <div className="h-0.5 w-full animate-pulse rounded bg-sky-500" />}
+                            <div className="flex flex-wrap gap-2">
                                 <Button type="button" variant="outline" data-guia="subir-foto-recibo" className="h-11 gap-1.5 border-dashed border-sky-300 text-sky-700 hover:bg-sky-50"
-                                        disabled={ocupadoForm || s.fotosRecibo.length >= MAX_FOTOS_RECIBO} onClick={() => inputRecibo.current?.click()}>
+                                        disabled={ocupadoForm || uniendoFotos || s.fotosRecibo.length >= MAX_FOTOS_RECIBO} onClick={() => inputRecibo.current?.click()}>
                                     <Upload className="h-4 w-4" /> Subir foto del recibo
+                                </Button>
+                                <Button type="button" variant="outline" data-guia="unir-imagenes" className="h-11 gap-1.5"
+                                        disabled={ocupadoForm || uniendoFotos || s.fotosRecibo.length >= MAX_FOTOS_RECIBO} onClick={() => inputUnir.current?.click()}>
+                                    <Layers className="h-4 w-4" /> Unir varias fotos
                                 </Button>
                             </div>
                             <ErrorCampo msg={s.errores.fotoRecibo} guia="error-foto-recibo" />
@@ -1459,7 +1535,7 @@ export default function FormularioRegistro({
                             <input ref={inputVoucher} type="file" accept={VOUCHER_ACCEPT} multiple className="hidden"
                                    onChange={e => { const f = Array.from(e.target.files || []); e.target.value = ''; alElegirVouchers(f) }} />
                             {/* Cada foto que se agrega (una o varias) se suma como otro voucher; no reemplaza al anterior. */}
-                            <Button type="button" variant="outline" data-guia="subir-voucher" disabled={!puedeSumar || ocupadoForm} onClick={() => inputVoucher.current?.click()}
+                            <Button type="button" variant="outline" data-guia="subir-voucher" disabled={!puedeSumar || ocupadoForm || leyendoVarias} onClick={() => inputVoucher.current?.click()}
                                     className="h-12 w-full gap-2 border-2 border-dashed border-sky-300 text-sky-700 hover:bg-sky-50">
                                 <Upload className="h-4 w-4" /> {s.vouchers.length === 0 ? 'Subir voucher (una o varias fotos, o PDF)' : 'Subir otro voucher'}
                             </Button>

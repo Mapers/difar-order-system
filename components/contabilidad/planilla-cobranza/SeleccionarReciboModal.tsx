@@ -1,16 +1,14 @@
 'use client'
 
 import { useEffect, useMemo, useState } from 'react'
-import {
-    Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
-} from '@/components/ui/dialog'
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { Skeleton } from '@/components/ui/skeleton'
-import { CheckCircle2, ExternalLink, FileText, FileWarning, Receipt, Search } from 'lucide-react'
+import { ArrowLeft, Eye, FileText, Loader2, Receipt, Search } from 'lucide-react'
 import apiClient, { publicApi } from '@/app/api/client'
-import { fmtFecha, fmtMoney } from '@/lib/planilla.helper'
-import { ReciboCabecera } from '@/app/types/recibo-cliente-types'
+import { fmtFecha } from '@/lib/planilla.helper'
+import { motivoError } from '@/lib/registroPlanilla'
+import { ReciboCabecera, simboloMoneda } from '@/app/types/recibo-cliente-types'
 
 /** Documento pagado dentro de un recibo (detalle de sp_ws_recibo_obtener_det). */
 export interface ReciboDocumento {
@@ -24,15 +22,29 @@ export interface ReciboDocumento {
     saldo_documento:    number | string | null
 }
 
+/** N° del recibo como lo muestra la app: con prefijo y guion si lo tiene. */
+export function numeroRecibo(r: { prefijo?: string | null; numero_recibo: string | number }): string {
+    const pre = (r.prefijo ?? '').toString().trim()
+    return pre ? `${pre}-${r.numero_recibo}` : String(r.numero_recibo)
+}
+
+/** Documento de la línea del recibo como lo muestra la app: el que manda el servidor o, si falta, ABRE-SERIE-NÚMERO. */
+export function documentoRecibo(d: Pick<ReciboDocumento, 'documento_completo' | 'abre_documento' | 'serie' | 'numero_doc'>): string {
+    const t = (v: unknown) => (v == null ? '' : String(v).trim())
+    const completo = t(d.documento_completo)
+    if (completo) return completo
+    const armado = [t(d.abre_documento), t(d.serie), t(d.numero_doc)].filter(Boolean).join('-')
+    return armado || 'Sin documento'
+}
+
+const monto = (v: number | string | null | undefined, moneda: unknown) => `${simboloMoneda(moneda as any)} ${(Number(v) || 0).toFixed(2)}`
+
 interface Props {
     open:           boolean
     onOpenChange:   (v: boolean) => void
     /** Usuario web del vendedor: solo se listan sus recibos. */
     idUsuarioWeb:   number | null | undefined
-    /**
-     * Modo administración: código del vendedor elegido. Se listan sus recibos
-     * (cod_vendedor) en lugar de los del usuario de la sesión.
-     */
+    /** Modo administración: código del vendedor elegido (se listan sus recibos). */
     codVendedor?:   string
     /** Si ya hay un cliente elegido, se filtra por él (se puede desactivar). */
     codCliente?:    string
@@ -40,22 +52,22 @@ interface Props {
 }
 
 /**
- * Elegir un recibo de cuenta emitido por el vendedor, ver su PDF y escoger el
- * documento que se liquida en la planilla.
+ * "Seleccionar recibo de cuenta", igual que en la app: se elige uno de los recibos emitidos, se puede ver su PDF y
+ * se toca el documento que se liquida en la planilla (con eso se importa y se cierra).
  */
 export function SeleccionarReciboModal({ open, onOpenChange, idUsuarioWeb, codVendedor, codCliente, onImportar }: Props) {
     const [recibos,   setRecibos]   = useState<ReciboCabecera[]>([])
     const [cargando,  setCargando]  = useState(false)
+    const [errorLista, setErrorLista] = useState<string | null>(null)
     const [busqueda,  setBusqueda]  = useState('')
     const [soloCliente, setSoloCliente] = useState(true)
     const [elegido,   setElegido]   = useState<ReciboCabecera | null>(null)
-    const [documentos, setDocumentos] = useState<ReciboDocumento[]>([])
-    const [cargandoDet, setCargandoDet] = useState(false)
-    const [docElegido, setDocElegido] = useState<number | null>(null)
+    const [documentos, setDocumentos] = useState<ReciboDocumento[] | null>(null)
+    const [errorDetalle, setErrorDetalle] = useState<string | null>(null)
 
     useEffect(() => {
         if (!open) return
-        setElegido(null); setDocumentos([]); setDocElegido(null); setBusqueda(''); setSoloCliente(true)
+        setElegido(null); setDocumentos(null); setErrorDetalle(null); setBusqueda(''); setSoloCliente(true); setErrorLista(null)
         if (!codVendedor && idUsuarioWeb == null) { setRecibos([]); return }
         let vivo = true
         setCargando(true)
@@ -64,22 +76,18 @@ export function SeleccionarReciboModal({ open, onOpenChange, idUsuarioWeb, codVe
             : { id_usuario_web: idUsuarioWeb, estado: 'EMITIDO' }
         apiClient.get('/recibos', { params })
             .then(res => { if (vivo) setRecibos(res.data?.data?.data ?? []) })
-            .catch(() => { if (vivo) setRecibos([]) })
+            .catch(e => { if (vivo) { setRecibos([]); setErrorLista(motivoError(e, 'No se pudieron cargar tus recibos.')) } })
             .finally(() => { if (vivo) setCargando(false) })
         return () => { vivo = false }
     }, [open, idUsuarioWeb, codVendedor])
 
     const elegir = async (r: ReciboCabecera) => {
-        setElegido(r); setDocumentos([]); setDocElegido(null); setCargandoDet(true)
+        setElegido(r); setDocumentos(null); setErrorDetalle(null)
         try {
             const res = await apiClient.get(`/recibos/${r.id_recibo}`)
-            const det: ReciboDocumento[] = res.data?.data?.detalle ?? []
-            setDocumentos(det)
-            if (det.length === 1) setDocElegido(det[0].id_detalle)
-        } catch {
-            setDocumentos([])
-        } finally {
-            setCargandoDet(false)
+            setDocumentos(res.data?.data?.detalle ?? [])
+        } catch (e) {
+            setErrorDetalle(motivoError(e, 'No se pudo cargar el recibo.'))
         }
     }
 
@@ -88,142 +96,112 @@ export function SeleccionarReciboModal({ open, onOpenChange, idUsuarioWeb, codVe
         return recibos.filter(r =>
             r.estado !== 'ANULADO'
             && (!soloCliente || !codCliente || r.cod_cliente === codCliente || r.ruc_cliente === codCliente)
-            && (!q || `${r.prefijo}${r.numero_recibo} ${r.nombre_cliente} ${r.ruc_cliente ?? ''}`.toLowerCase().includes(q)))
+            && (!q || `${numeroRecibo(r)} ${r.numero_recibo} ${r.nombre_cliente} ${r.ruc_cliente ?? ''}`.toLowerCase().includes(q)))
     }, [recibos, busqueda, soloCliente, codCliente])
 
-    const urlPdf = elegido?.ruta_pdf ? `${publicApi}${elegido.ruta_pdf}` : null
-    const doc = documentos.find(d => d.id_detalle === docElegido) ?? null
+    const urlPdf = elegido?.ruta_pdf ? (String(elegido.ruta_pdf).startsWith('http') ? String(elegido.ruta_pdf) : `${publicApi}${elegido.ruta_pdf}`) : null
 
     return (
         <Dialog open={open} onOpenChange={onOpenChange}>
-            <DialogContent className="flex h-[92vh] w-[96vw] max-w-5xl flex-col gap-0 overflow-hidden p-0" onOpenAutoFocus={e => e.preventDefault()}>
-                <DialogHeader className="border-b px-5 py-4 text-left">
-                    <DialogTitle className="flex items-center gap-2.5">
-                        <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-gradient-to-br from-sky-500 to-blue-600 text-white">
-                            <Receipt className="h-4 w-4" />
-                        </span>
-                        Seleccionar recibo de cuenta
-                    </DialogTitle>
-                    <DialogDescription>
-                        {codVendedor ? `Recibos emitidos del vendedor ${codVendedor}.` : 'Tus recibos emitidos.'} Revisa el PDF y elige el documento que se liquida en la planilla.
-                    </DialogDescription>
+            <DialogContent className="flex h-[85vh] w-[96vw] max-w-xl flex-col gap-0 overflow-hidden p-0" onOpenAutoFocus={e => e.preventDefault()}>
+                <DialogHeader className="px-4 pb-2 pt-4 text-left">
+                    <div className="flex items-start gap-2">
+                        {elegido && (
+                            <button type="button" data-guia="recibo-volver" title="Volver" onClick={() => setElegido(null)}
+                                    className="mt-0.5 rounded-full p-1.5 hover:bg-muted">
+                                <ArrowLeft className="h-5 w-5" />
+                            </button>
+                        )}
+                        <div className="min-w-0 flex-1">
+                            <DialogTitle className="text-base font-extrabold">Seleccionar recibo de cuenta</DialogTitle>
+                            <DialogDescription className="text-xs">
+                                Tus recibos emitidos. Revisa el PDF y elige el documento que se liquida en la planilla.
+                            </DialogDescription>
+                        </div>
+                    </div>
                 </DialogHeader>
 
-                <div className="grid min-h-0 flex-1 grid-cols-1 md:grid-cols-[340px_1fr]">
-                    {/* Lista de recibos */}
-                    <div className={`min-h-0 flex-col border-b md:flex md:border-b-0 md:border-r ${elegido ? 'hidden' : 'flex'}`}>
-                        <div className="space-y-2 border-b p-3">
+                {!elegido ? (
+                    <div className="flex min-h-0 flex-1 flex-col">
+                        <div className="space-y-1 px-4 pb-1">
                             <div className="relative">
                                 <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
-                                <Input value={busqueda} onChange={e => setBusqueda(e.target.value)}
+                                <Input data-guia="buscar-recibo-planilla" value={busqueda} onChange={e => setBusqueda(e.target.value)}
                                        placeholder="N° de recibo, cliente o RUC" className="pl-8" />
                             </div>
                             {codCliente && (
-                                <label className="flex items-center gap-2 text-xs text-muted-foreground">
+                                <label className="flex items-center gap-2 py-1.5 text-sm" data-guia="recibo-solo-cliente">
                                     <input type="checkbox" checked={soloCliente} onChange={e => setSoloCliente(e.target.checked)} />
                                     Solo del cliente seleccionado
                                 </label>
                             )}
                         </div>
-                        <div className="min-h-0 flex-1 overflow-y-auto p-2">
+                        <div className="min-h-0 flex-1 overflow-y-auto px-3 pb-4">
                             {cargando ? (
-                                <div className="space-y-2">{[1, 2, 3, 4].map(i => <Skeleton key={i} className="h-16 rounded-lg" />)}</div>
+                                <div className="flex h-full items-center justify-center"><Loader2 className="h-7 w-7 animate-spin text-sky-600" /></div>
+                            ) : errorLista ? (
+                                <div className="flex h-full items-center justify-center px-4 text-center text-sm">{errorLista}</div>
                             ) : filtrados.length === 0 ? (
-                                <div className="flex flex-col items-center gap-2 px-4 py-10 text-center text-sm text-muted-foreground">
-                                    <Receipt className="h-8 w-8 opacity-40" />
+                                <div className="flex h-full flex-col items-center justify-center gap-2 p-6 text-center text-sm">
+                                    <Receipt className="h-9 w-9 text-muted-foreground" />
                                     No hay recibos emitidos{soloCliente && codCliente ? ' para este cliente' : ''}.
                                 </div>
                             ) : filtrados.map(r => (
-                                <button key={r.id_recibo} type="button" onClick={() => elegir(r)}
-                                        className={`mb-1.5 w-full rounded-lg border p-2.5 text-left transition-colors
-                                            ${elegido?.id_recibo === r.id_recibo ? 'border-sky-400 bg-sky-50 dark:bg-sky-950/40' : 'hover:bg-muted/60'}`}>
-                                    <div className="flex items-center justify-between gap-2">
-                                        <span className="font-mono text-sm font-semibold">{r.prefijo}-{r.numero_recibo}</span>
-                                        <span className="font-mono text-sm font-semibold text-emerald-700">{fmtMoney(r.total)}</span>
-                                    </div>
-                                    <p className="truncate text-xs text-foreground">{r.nombre_cliente}</p>
-                                    <p className="text-[11px] text-muted-foreground">
-                                        {fmtFecha(r.fecha_emision)} · {r.total_documentos ?? 0} doc. · {r.concepto}
-                                    </p>
+                                <button key={r.id_recibo} type="button" data-guia={`recibo-planilla-${r.id_recibo}`} onClick={() => elegir(r)}
+                                        className="mb-2 flex w-full items-center gap-3 rounded-xl border bg-background p-3 text-left shadow-sm transition-colors hover:bg-muted/60">
+                                    <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-sky-100 text-sky-700 dark:bg-sky-950 dark:text-sky-300">
+                                        <Receipt className="h-5 w-5" />
+                                    </span>
+                                    <span className="min-w-0 flex-1">
+                                        <span className="block text-sm font-extrabold">{numeroRecibo(r)}</span>
+                                        <span className="block truncate text-xs text-muted-foreground">{r.nombre_cliente}</span>
+                                        <span className="block truncate text-xs text-muted-foreground">{fmtFecha(r.fecha_emision)} · {r.total_documentos ?? 0} doc.</span>
+                                    </span>
+                                    <span className="shrink-0 text-sm font-bold">{monto(r.total, r.moneda)}</span>
                                 </button>
                             ))}
                         </div>
                     </div>
-
-                    {/* Recibo elegido: documentos y PDF */}
-                    <div className={`min-h-0 flex-col overflow-y-auto md:flex ${elegido ? 'flex' : 'hidden'}`}>
-                        {!elegido ? (
-                            <div className="flex flex-1 flex-col items-center justify-center gap-2 p-8 text-center text-sm text-muted-foreground">
-                                <FileText className="h-10 w-10 opacity-30" />
-                                Elige un recibo para ver su PDF.
-                            </div>
-                        ) : (
-                            <div className="flex min-h-0 flex-1 flex-col gap-3 p-4">
-                                <div className="flex flex-wrap items-center justify-between gap-2">
-                                    <div>
-                                        <Button variant="link" size="sm" className="h-auto p-0 text-xs md:hidden" onClick={() => setElegido(null)}>
-                                            ← Volver a la lista
-                                        </Button>
-                                        <p className="font-mono text-base font-bold">{elegido.prefijo}-{elegido.numero_recibo}</p>
-                                        <p className="text-xs text-muted-foreground">{elegido.nombre_cliente} · {fmtFecha(elegido.fecha_emision)}</p>
-                                    </div>
-                                    {urlPdf && (
-                                        <a href={urlPdf} target="_blank" rel="noreferrer"
-                                           className="flex items-center gap-1 text-xs font-medium text-sky-700 hover:underline">
-                                            <ExternalLink className="h-3.5 w-3.5" /> Abrir PDF
-                                        </a>
+                ) : (
+                    <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-4">
+                        <div className="flex items-center gap-3 rounded-xl border bg-background p-3 shadow-sm">
+                            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-sky-100 text-sky-700 dark:bg-sky-950 dark:text-sky-300">
+                                <Receipt className="h-5 w-5" />
+                            </span>
+                            <span className="min-w-0 flex-1">
+                                <span className="block text-sm font-extrabold">{numeroRecibo(elegido)}</span>
+                                <span className="block truncate text-xs text-muted-foreground">{elegido.nombre_cliente} · {fmtFecha(elegido.fecha_emision)}</span>
+                            </span>
+                            {urlPdf && (
+                                <a href={urlPdf} target="_blank" rel="noreferrer" data-guia="recibo-ver-pdf" title="Ver PDF del recibo"
+                                   className="shrink-0 rounded-full p-2 text-muted-foreground hover:bg-muted">
+                                    <Eye className="h-5 w-5" />
+                                </a>
+                            )}
+                        </div>
+                        <p className="pb-2 pt-4 text-sm font-bold">Documento que se liquida</p>
+                        {errorDetalle ? (
+                            <p className="text-sm text-red-600">{errorDetalle}</p>
+                        ) : documentos === null ? (
+                            <div className="flex justify-center p-6"><Loader2 className="h-7 w-7 animate-spin text-sky-600" /></div>
+                        ) : documentos.length === 0 ? (
+                            <p className="text-sm">Este recibo no tiene documentos.</p>
+                        ) : documentos.map((d, i) => (
+                            <button key={d.id_detalle ?? i} type="button" data-guia={`recibo-documento-${i}`}
+                                    onClick={() => { onImportar(elegido, d); onOpenChange(false) }}
+                                    className="mb-2 flex w-full items-center gap-3 rounded-xl border bg-background p-3 text-left shadow-sm transition-colors hover:bg-muted/60">
+                                <FileText className="h-5 w-5 shrink-0 text-muted-foreground" />
+                                <span className="min-w-0 flex-1">
+                                    <span className="block text-sm font-bold">{documentoRecibo(d)}</span>
+                                    {d.saldo_documento != null && d.saldo_documento !== '' && (
+                                        <span className="block text-xs text-muted-foreground">Saldo del documento {monto(d.saldo_documento, elegido.moneda)}</span>
                                     )}
-                                </div>
-
-                                <div className="rounded-lg border">
-                                    <p className="border-b px-3 py-2 text-xs font-semibold">
-                                        {documentos.length > 1 ? 'Elige el documento que se liquida' : 'Documento del recibo'}
-                                    </p>
-                                    {cargandoDet ? <Skeleton className="m-3 h-8" /> : documentos.map(d => (
-                                        <label key={d.id_detalle}
-                                               className={`flex cursor-pointer items-center gap-3 border-b px-3 py-2 last:border-b-0
-                                                   ${docElegido === d.id_detalle ? 'bg-sky-50 dark:bg-sky-950/40' : 'hover:bg-muted/50'}`}>
-                                            <input type="radio" name="doc-recibo" checked={docElegido === d.id_detalle}
-                                                   onChange={() => setDocElegido(d.id_detalle)} />
-                                            <span className="flex-1 font-mono text-xs">{d.abre_documento} {d.serie}-{d.numero_doc}</span>
-                                            <span className="font-mono text-xs font-semibold text-emerald-700">{fmtMoney(d.importe)}</span>
-                                        </label>
-                                    ))}
-                                </div>
-
-                                {urlPdf ? (
-                                    <>
-                                        <iframe src={urlPdf} title={`Recibo ${elegido.numero_recibo}`}
-                                                className="hidden min-h-[360px] w-full flex-1 rounded-lg border bg-muted md:block" />
-                                        {/* En el celular el navegador no muestra PDF dentro de la página: se abre aparte. */}
-                                        <a href={urlPdf} target="_blank" rel="noreferrer"
-                                           className="flex items-center gap-3 rounded-lg border bg-muted/40 p-4 md:hidden">
-                                            <FileText className="h-8 w-8 shrink-0 text-sky-600" />
-                                            <span className="flex-1">
-                                                <span className="block text-sm font-semibold">Ver PDF del recibo</span>
-                                                <span className="block text-xs text-muted-foreground">Se abre en otra pestaña</span>
-                                            </span>
-                                            <ExternalLink className="h-4 w-4 text-sky-600" />
-                                        </a>
-                                    </>
-                                ) : (
-                                    <div className="flex flex-col items-center gap-2 rounded-lg border border-dashed px-6 py-8 text-center">
-                                        <FileWarning className="h-8 w-8 text-muted-foreground" />
-                                        <p className="text-sm font-medium">Este recibo no tiene PDF</p>
-                                    </div>
-                                )}
-                            </div>
-                        )}
+                                </span>
+                                <span className="shrink-0 text-sm font-extrabold">{monto(d.importe, elegido.moneda)}</span>
+                            </button>
+                        ))}
                     </div>
-                </div>
-
-                <DialogFooter className="border-t bg-muted/30 px-5 py-3">
-                    <Button variant="outline" onClick={() => onOpenChange(false)}>Cancelar</Button>
-                    <Button className="gap-1.5 bg-sky-600 text-white hover:bg-sky-700" disabled={!elegido || !doc}
-                            onClick={() => { if (elegido && doc) { onImportar(elegido, doc); onOpenChange(false) } }}>
-                        <CheckCircle2 className="h-4 w-4" /> Importar datos del recibo
-                    </Button>
-                </DialogFooter>
+                )}
             </DialogContent>
         </Dialog>
     )

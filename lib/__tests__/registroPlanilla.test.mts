@@ -146,3 +146,28 @@ test('depósito del servidor como voucher compartido: necesita importe, fecha y 
     assert.equal(compartidoDelServidor({ ...d, importe: null }, () => undefined), null)
     assert.equal(compartidoDelServidor({ ...d, cod_banco: null }, () => undefined), null)
 })
+
+test('motivoError: mismos textos que la app', async () => {
+    const { motivoError } = await import('../registroPlanilla.ts')
+    const d = 'No se pudo agregar el registro.'
+    assert.equal(motivoError({ request: {}, code: 'ERR_NETWORK' }, d), 'No se pudo conectar con el servidor. Revisa tu conexion.')
+    assert.equal(motivoError({ response: { status: 413, data: '<html>' } }, d), 'Los archivos pesan demasiado para el servidor. Quita alguno o toma la foto de nuevo.')
+    assert.equal(motivoError({ response: { status: 500, data: {} } }, d), 'Error interno del servidor. Intentalo mas tarde.')
+    assert.equal(motivoError({ response: { status: 500, data: { message: 'Falló X' } } }, d), 'Falló X')
+    assert.equal(motivoError({ response: { status: 401, data: {} } }, d), 'Sesion expirada. Inicia sesion nuevamente.')
+    assert.equal(motivoError({ response: { status: 400, data: { message: 'Línea 1\nLínea 2' } } }, d), 'Línea 1')
+    assert.equal(motivoError({ response: { status: 400, data: { error: { message: 'Del error' } } } }, d), 'Del error')
+    assert.equal(motivoError({ response: { status: 400, data: {} } }, d), d)
+    assert.equal(motivoError(new Error('x'), d), d)
+})
+
+test('totalDocumentosPlanilla: cada documento una vez, como la app', async () => {
+    const { totalDocumentosPlanilla } = await import('../registroPlanilla.ts')
+    const r = (codigo_cliente: string, serie: string | null, numero_doc: string | null, importe: number) => ({ codigo_cliente, nombre_cliente: 'X', tipo_documento: '01', serie, numero_doc, importe })
+    // Mismo documento en dos registros: cuenta el importe del primero.
+    assert.equal(totalDocumentosPlanilla([r('A', 'F001', '77', 100), r('A', 'f001', '0077', 120)]), 100)
+    // Mismo número en dos clientes: se suman los dos.
+    assert.equal(totalDocumentosPlanilla([r('A', 'F001', '77', 100), r('B', 'F001', '77', 50)]), 150)
+    // Sin número no se agrupa.
+    assert.equal(totalDocumentosPlanilla([r('A', 'F001', null, 10), r('A', 'F001', '', 20)]), 30)
+})

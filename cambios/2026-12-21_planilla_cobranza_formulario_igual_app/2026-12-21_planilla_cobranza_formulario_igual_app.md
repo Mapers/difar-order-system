@@ -53,18 +53,45 @@ Reemplaza al formulario que estaba escrito dentro de `SeccionVendedor.tsx`. Es u
 Reglas del formulario como funciones puras (validación, reparto del cobro entre depósitos, excedentes, voucher
 compartido, rango de fechas), con sus pruebas.
 
+## 2.5 Segunda auditoría app ↔ web (14 diferencias corregidas)
+
+Una segunda revisión línea por línea no encontró diferencias graves, pero sí 14 menores. Se corrigieron todas:
+
+1. **Buscar recibo por número:** se encuentra con guion (`B-34752`), como se ve en pantalla.
+2. **Planilla en curso:** sigue abierta, con su saldo por asignar y sus marcas "No aplicable", aunque el vendedor vaya a
+   otro módulo y vuelva (se pierde al recargar la página, igual que al cerrar la app).
+3. **Errores sin mensaje del servidor:** mismos textos que la app (sin conexión, archivos muy pesados, error interno,
+   sesión expirada). Nueva función `motivoError`.
+4. **Error al enviar:** solo la primera línea del mensaje, sin título.
+5. **Ventana de recibos:** rehecha como la app. Un toque en el recibo muestra sus documentos y un toque en el documento
+   lo importa; título "Documento que se liquida", línea "Saldo del documento", moneda del recibo y mensajes de error
+   ("No se pudieron cargar tus recibos.", "No se pudo cargar el recibo.", "Este recibo no tiene documentos.").
+6. **Documento del recibo importado:** se muestra el que manda el servidor (`documento_completo`).
+7. **Tope de 10 vouchers:** ya no se recorta ni se avisa; el botón se deshabilita al llegar a 10.
+8. **Subir mientras se leen vouchers:** el botón queda bloqueado hasta terminar la lectura.
+9. **Fotos del recibo de efectivo:** con varias a la vez se pregunta "¿Las unes en una sola imagen…?" ("Por separado" /
+   "Unir en una"), botón "Unir varias fotos", y la foto se abre en grande con "Escribir / resaltar" (texto movible y
+   editable, resaltador, deshacer) y "Quitar". Nuevo `EditorComprobante.tsx`.
+10. **Aviso de envío:** "Planilla N enviada al administrador." (un solo texto).
+11. **Total "Documentos" del pie:** se calcula como la app (cliente + tipo + serie + número; cuenta el primer importe).
+    Nueva función `totalDocumentosPlanilla`.
+12. **Rótulos:** sin "Total cobrado" en la cabecera; pie "Documentos S/ …" y "Cobrado S/ …" en línea.
+13. **Selector de documentos (planilla):** sin "Reintentar", contador ni "Cancelar"; busca por serie-número y tipo;
+    el error muestra el motivo del servidor.
+14. **Guardado sin respuesta del registro:** si además falla la relectura, sale el diálogo "No se pudo agregar todo".
+
 ## 3. Diferencias que se mantienen (por plataforma)
 - El formulario va en la página, no en hoja inferior.
 - Los vouchers se suben como archivo; no hay cámara ni escáner.
 - Mientras se llena un registro, los botones "Usar en otra factura" de los paneles quedan deshabilitados.
-- El aviso de error al enviar la planilla lleva título.
+- En el editor de la foto el zoom es con botones (+ / −) en lugar de los dedos.
 
 ## 4. Verificación
 - Auditoría línea por línea app ↔ web (campos, validaciones, avisos).
-- Pruebas unitarias: `node --experimental-strip-types --test lib/__tests__/*.test.mts` → 55 pasan.
+- Pruebas unitarias: `node --experimental-strip-types --test lib/__tests__/*.test.mts` → 57 pasan.
 - `tsc --noEmit`: sin errores nuevos (se mantienen los 54 previos del repo, ninguno en estos archivos).
 - `next build`: compila.
-- Recorrido completo en navegador con backend simulado (61 comprobaciones): validación vacía, documento del kardex,
+- Recorrido completo en navegador con backend simulado (más de 70 comprobaciones): validación vacía, documento del kardex,
   voucher incompleto, titular, excedente, rechazo del servidor, voucher compartido, efectivo y recibo en otra factura,
   varios vouchers, saldo por asignar, bloqueo de envío, eliminar con descarte y envío con excedente no aplicable.
 - **Pendiente:** prueba contra el backend real con una planilla de verdad.
@@ -76,6 +103,9 @@ compartido, rango de fechas), con sus pruebas.
 - `components/contabilidad/planilla-cobranza/Minitabla.tsx`
 - `app/hooks/usePlanillaCobranza.ts`
 - `app/types/planilla-types.ts`
+- `components/contabilidad/planilla-cobranza/EditorComprobante.tsx` (nuevo)
+- `components/contabilidad/planilla-cobranza/SeleccionarReciboModal.tsx`
+- `app/dashboard/contabilidad/planilla-cobranza/page.tsx`
 - `lib/registroPlanilla.ts` (nuevo), `lib/conciliacionPlanilla.ts`
 - `lib/__tests__/registroPlanilla.test.mts` (nuevo), `lib/__tests__/conciliacionPlanilla.test.mts`
 

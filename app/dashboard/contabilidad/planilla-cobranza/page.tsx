@@ -46,7 +46,10 @@ const ROL_VENDEDOR = 1
 
 export default function PlanillaCobranzaPage() {
     const { user, isVendedor, isAdmin } = useAuth()
-    const hook = usePlanillaCobranza()
+    // Solo el vendedor: su planilla en curso sigue abierta al volver de otro módulo (como en la app).
+    const recordar = user && (Number(user.idRol) === 1 || (isVendedor() && ![2, 3, 5, 6].includes(Number(user.idRol))))
+        ? `vendedor:${user.idVendedor ?? user.codigo ?? ''}` : null
+    const hook = usePlanillaCobranza({ recordar })
 
     const [loading, setLoading] = useState(true)
     const [zones,   setZones]   = useState<ZonaOption[]>([])
