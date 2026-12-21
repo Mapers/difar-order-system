@@ -45,7 +45,6 @@ import {useAuth} from "@/context/authContext";
 import { ClienteBusqueda } from "@/components/reporte/BuscadorClienteReporte"
 import {publicApi} from "@/app/api/client";
 import {Voucher, VouchersModal, vouchersUnicos} from "@/components/contabilidad/planilla-cobranza/VouchersModal";
-import { ExportarPlanillaFormato } from "@/components/contabilidad/planilla-cobranza/ExportarPlanillaFormato";
 import { fetchGetAllClients } from "@/app/api/takeOrders";
 
 
@@ -1150,21 +1149,19 @@ export default function SeccionVendedor({
                             <div className="flex flex-wrap items-center justify-between gap-3 bg-background border border-border rounded-xl px-4 py-3 shadow-sm">
                                 <div className="flex gap-5">
                                     <div>
-                                        <p className="text-[10px] uppercase text-muted-foreground font-semibold tracking-wider">Total documentos</p>
+                                        <p className="text-[10px] uppercase text-muted-foreground font-semibold tracking-wider">Documentos</p>
                                         <p className="font-mono font-semibold text-blue-800">
                                             {fmtMoney(totalDocumentos(detalle))}
                                         </p>
                                     </div>
                                     <div>
-                                        <p className="text-[10px] uppercase text-muted-foreground font-semibold tracking-wider">Total cobrado</p>
+                                        <p className="text-[10px] uppercase text-muted-foreground font-semibold tracking-wider">Cobrado</p>
                                         <p className="font-mono font-semibold text-emerald-600">
                                             {fmtMoney(detalle.reduce((s, r) => s + Number(r.importe_cobrado), 0))}
                                         </p>
                                     </div>
                                 </div>
                                 <div className="flex flex-wrap justify-end gap-2">
-                                    <ExportarPlanillaFormato planilla={planillaActiva} detalle={detalle}
-                                                             tiposComprobante={tiposComprobante} bancos={bancos} etiqueta="Vista previa" />
                                     <Button variant="outline" size="sm" onClick={() => { reiniciarFormulario(); onLimpiar() }} disabled={guardando || enviando} className="text-muted-foreground">
                                         Cancelar
                                     </Button>

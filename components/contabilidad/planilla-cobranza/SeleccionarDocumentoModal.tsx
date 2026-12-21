@@ -242,7 +242,7 @@ export function SeleccionarDocumentoModal({
                                         key={doc.IdKardexClientes}
                                         data-guia={`documento-${doc.SerieDoc}-${doc.NumeroDoc}`}
                                         aria-disabled={cubierto}
-                                        onClick={() => { if (!cubierto) setSelected(doc) }}
+                                        onClick={() => { if (cubierto) return; if (agrupado) { onSelect(doc); onOpenChange(false) } else setSelected(doc) }}
                                         className={`transition-all
                                             ${cubierto
                                             ? 'cursor-not-allowed border-border bg-muted/50 opacity-70'
@@ -350,6 +350,7 @@ export function SeleccionarDocumentoModal({
                         <Button variant="outline" size="sm" onClick={() => onOpenChange(false)}>
                             Cancelar
                         </Button>
+{!agrupado && (
                         <Button
                             size="sm"
                             onClick={handleConfirmar}
@@ -359,6 +360,7 @@ export function SeleccionarDocumentoModal({
                             Usar documento
                             <ArrowRight className="h-3.5 w-3.5" />
                         </Button>
+                        )}
                     </div>
                 </div>
             </DialogContent>

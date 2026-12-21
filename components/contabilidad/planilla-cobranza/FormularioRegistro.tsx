@@ -9,6 +9,9 @@
 import { useEffect, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { Calendar } from '@/components/ui/calendar'
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
+import { es } from 'date-fns/locale'
 import {
     Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from '@/components/ui/select'
@@ -19,6 +22,7 @@ import {
     AlertCircle, Banknote, BadgeCheck, CheckCircle2, Eraser, Eye, FileText, Info, Landmark, Lightbulb,
     Link2, Loader2, Lock, LockOpen, PencilLine, PiggyBank, Plus, Receipt, ScanSearch, Search, Sparkles, Split,
     Upload, User, UserRound, X, ZoomIn,
+    CalendarDays,
 } from 'lucide-react'
 import apiClient, { publicApi } from '@/app/api/client'
 import { toast } from '@/app/hooks/useToast'
@@ -144,6 +148,34 @@ interface Extra {
     importe:    string
     bloqueados: CampoVoucher[]
 }
+/** Fecha del depósito, como en la app: se toca y se elige en un calendario; la leída del voucher queda con candado. */
+function CampoFecha({ guia, valor, min, max, bloqueado, error, onCambio }: {
+    guia: string; valor: string | null; min: string; max: string; bloqueado: boolean; error: boolean; onCambio: (f: string | null) => void
+}) {
+    const [abierto, setAbierto] = useState(false)
+    const aFecha = (iso: string) => { const [a, m, d] = iso.split('-').map(Number); return new Date(a, m - 1, d) }
+    const aIso = (f: Date) => `${f.getFullYear()}-${String(f.getMonth() + 1).padStart(2, '0')}-${String(f.getDate()).padStart(2, '0')}`
+    const elegida = valor ? aFecha(valor) : undefined
+    return (
+        <Popover open={abierto} onOpenChange={a => { if (!bloqueado) setAbierto(a) }}>
+            <PopoverTrigger asChild>
+                <button type="button" data-guia={guia} data-valor={valor ?? ''} disabled={bloqueado}
+                        className={`flex h-10 w-full items-center gap-2 rounded-md border border-input px-3 text-left font-mono text-sm
+                            ${bloqueado ? CLASE_BLOQUEADO : 'bg-background'} ${error ? CLASE_ERROR : ''}`}>
+                    <CalendarDays className="h-4 w-4 shrink-0 text-muted-foreground" />
+                    <span className="flex-1">{valor ? fmtFecha(valor) : '—'}</span>
+                    {bloqueado && valor && <Lock className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />}
+                </button>
+            </PopoverTrigger>
+            <PopoverContent className="w-auto p-0" align="start">
+                <Calendar mode="single" locale={es} selected={elegida} defaultMonth={elegida ?? new Date()}
+                          fromDate={aFecha(min)} toDate={aFecha(max)} captionLayout="dropdown-buttons"
+                          onSelect={f => { if (f) { onCambio(aIso(f)); setAbierto(false) } }} />
+            </PopoverContent>
+        </Popover>
+    )
+}
+
 /** La fecha leída del voucher (bloqueada) vale tal cual; la escrita a mano, solo dentro del rango del selector de la app. */
 const fechaUsable = (f: string | null, leida: boolean) => leida ? (f && /^\d{4}-\d{2}-\d{2}$/.test(f) ? f : null) : fechaEnRango(f)
 const fechaExtra = (x: Extra) => fechaUsable(x.fecha, x.bloqueados.includes('fecha'))
@@ -335,9 +367,8 @@ function CamposDeposito({
             </div>
             <div className="flex flex-col gap-1.5">
                 <label className={ETIQUETA}>{fijo('fecha') && fecha ? <Lock className="h-2.5 w-2.5" /> : null}Fecha depósito <span className="text-red-500">*</span></label>
-                <Input data-guia={`${guia}-fecha`} type="date" min={rango.min} max={rango.max} value={fecha ?? ''}
-                       onChange={e => onFecha(e.target.value || null)} readOnly={bloq('fecha')}
-                       className={`h-10 font-mono ${bloq('fecha') ? CLASE_BLOQUEADO : 'bg-background'} ${errores.fecha ? CLASE_ERROR : ''}`} />
+                <CampoFecha guia={`${guia}-fecha`} valor={fecha} min={rango.min} max={rango.max} bloqueado={bloq('fecha')}
+                            error={!!errores.fecha} onCambio={onFecha} />
                 <ErrorCampo msg={errores.fecha} />
             </div>
             <div className="flex flex-col gap-1.5">
@@ -798,6 +829,9 @@ export default function FormularioRegistro({
         saldosFavor: [], docElegido: false, docKardex: null, errorServidor: null, tipo: null, serie: '', numero: '', importe: '',
     }))
 
+    // "Cambiar" abre el buscador; el cliente actual se mantiene hasta elegir otro (como la app).
+    const [cambiandoCliente, setCambiandoCliente] = useState(false)
+
     const [docModal, setDocModal] = useState(false)
     const verDocumentos = () => {
         if (!sRef.current.codigoCliente) return aviso('Primero elige el cliente para poder buscar sus documentos.')
@@ -1176,7 +1210,7 @@ export default function FormularioRegistro({
                 <div className="space-y-4 p-4 sm:p-5">
                     <div className="flex flex-col gap-1.5" data-guia="registro-cliente">
                         <label className={ETIQUETA}><User className="h-3 w-3" /> Buscar cliente (nombre o RUC/DNI) <span className="text-red-500">*</span></label>
-                        {clienteFijo || (s.nombreCliente && !s.clienteSel) ? (
+                        {clienteFijo || (s.nombreCliente && !s.clienteSel && !cambiandoCliente) ? (
                             <div className="flex min-h-[50px] items-center gap-2 rounded-xl border border-blue-200 bg-blue-50 p-2.5 dark:border-blue-900 dark:bg-blue-950/40">
                                 <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-blue-600"><User className="h-4 w-4 text-white" /></div>
                                 <div className="min-w-0 flex-1">
@@ -1185,15 +1219,21 @@ export default function FormularioRegistro({
                                 </div>
                                 {clienteFijo
                                     ? <Lock className="h-4 w-4 shrink-0 text-blue-600" />
-                                    : <Button type="button" variant="ghost" size="sm" className="h-8 text-blue-700" onClick={() => elegirCliente(null)}>Cambiar</Button>}
+                                    : <Button type="button" variant="ghost" size="sm" className="h-8 text-blue-700" onClick={() => setCambiandoCliente(true)}>Cambiar</Button>}
                             </div>
                         ) : (
                             <div className={s.errores.cliente ? 'rounded-xl ring-2 ring-red-400' : ''}>
                                 <BuscadorClienteReporte
-                                    valor={s.clienteSel} onChange={elegirCliente}
+                                    valor={cambiandoCliente ? null : s.clienteSel} onChange={c => { if (c) { setCambiandoCliente(false); elegirCliente(c) } else setCambiandoCliente(true) }}
                                     clientes={modoAdmin ? (clientesVendedor ?? []) : undefined}
                                     descripcion={modoAdmin ? `Clientes del vendedor ${codigoVendedor}` : undefined}
                                 />
+                                {cambiandoCliente && s.nombreCliente && (
+                                    <button type="button" data-guia="mantener-cliente" onClick={() => setCambiandoCliente(false)}
+                                            className="mt-1.5 text-xs font-medium text-blue-700 hover:underline">
+                                        Mantener a {s.nombreCliente}
+                                    </button>
+                                )}
                             </div>
                         )}
                         <ErrorCampo msg={s.errores.cliente} guia="error-cliente" />
