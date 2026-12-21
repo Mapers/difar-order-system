@@ -62,6 +62,8 @@ interface Producto {
 
 interface Formulario {
     id: number | null
+    /** Estado de la oferta que se edita (null = nueva). */
+    estado: Estado | null
     titulo: string
     descripcion: string
     tipo: Tipo
@@ -100,7 +102,7 @@ const FILTROS: { id: Estado | "todas"; texto: string }[] = [
 ]
 
 const VACIO: Formulario = {
-    id: null, titulo: "", descripcion: "", tipo: "descuento", dscto_pct: "", monto_minimo: "", regalo: "",
+    id: null, estado: null, titulo: "", descripcion: "", tipo: "descuento", dscto_pct: "", monto_minimo: "", regalo: "",
     vigencia_desde: "", vigencia_hasta: "", condicion_pago: "", zona: "", mostrar_modal: true,
     imagen_url: null, quitar_imagen: false, productos: [],
 }
@@ -128,6 +130,31 @@ function resumen(o: Pick<OfertaFila, "tipo" | "dscto_pct" | "monto_minimo" | "re
     }
 }
 
+/** Lo mismo que exige el SP al publicar, para avisar antes de enviar. null = todo bien. */
+function faltaEnOferta(f: Formulario): string | null {
+    if (!f.titulo.trim()) return "Escribe el título de la oferta."
+    if (f.vigencia_desde && f.vigencia_hasta && f.vigencia_hasta < f.vigencia_desde) return "La fecha “hasta” no puede ser anterior a la fecha “desde”."
+    const n = (v: string) => Number(v)
+    if (f.tipo === "descuento" && !(n(f.dscto_pct) > 0 && n(f.dscto_pct) <= 100)) return "Indica el porcentaje de descuento (entre 0.01 y 100)."
+    if (f.tipo === "regalo" && (!(n(f.monto_minimo) > 0) || !f.regalo.trim())) return "Indica la compra mínima en S/ y qué se regala."
+    if (f.tipo === "bonificacion") {
+        if (f.productos.length === 0) return "Agrega al menos un producto con “compra N y recibe M gratis”."
+        const malo = f.productos.find((p) => !(n(p.compra) > 0) || !(n(p.gratis) > 0))
+        if (malo) return `Completa compra y gratis de ${malo.nombre}.`
+    }
+    if (f.tipo === "precio_especial") {
+        if (f.productos.length === 0) return "Agrega al menos un producto con su precio especial."
+        const malo = f.productos.find((p) => !(n(p.precio_especial) > 0))
+        if (malo) return `Indica el precio especial de ${malo.nombre}.`
+    }
+    if (f.tipo === "por_vencer") {
+        if (f.productos.length === 0) return "Agrega al menos un producto con su lote por vencer."
+        const malo = f.productos.find((p) => !p.cod_lote.trim())
+        if (malo) return `Indica el lote de ${malo.nombre}.`
+    }
+    return null
+}
+
 export default function OfertasPage() {
     const [ofertas, setOfertas] = useState<OfertaFila[]>([])
     const [cargando, setCargando] = useState(true)
@@ -138,6 +165,8 @@ export default function OfertasPage() {
     const [form, setForm] = useState<Formulario | null>(null)
     const [imagen, setImagen] = useState<File | null>(null)
     const [guardando, setGuardando] = useState(false)
+    // Evita dos envíos por doble clic (el estado de React tarda un render en deshabilitar el botón).
+    const enviando = useRef(false)
     const [confirmar, setConfirmar] = useState<{ accion: "publicar" | "retirar" | "eliminar"; oferta: OfertaFila } | null>(null)
     const [procesando, setProcesando] = useState(false)
 
@@ -177,7 +206,7 @@ export default function OfertasPage() {
             const d = r.data?.data
             setImagen(null)
             setForm({
-                id: d.id, titulo: d.titulo ?? "", descripcion: d.descripcion ?? "", tipo: d.tipo,
+                id: d.id, estado: d.estado ?? null, titulo: d.titulo ?? "", descripcion: d.descripcion ?? "", tipo: d.tipo,
                 dscto_pct: d.dscto_pct != null ? String(Number(d.dscto_pct)) : "",
                 monto_minimo: d.monto_minimo != null ? String(Number(d.monto_minimo)) : "",
                 regalo: d.regalo ?? "", vigencia_desde: dia(d.vigencia_desde), vigencia_hasta: dia(d.vigencia_hasta),
@@ -198,9 +227,12 @@ export default function OfertasPage() {
     }
 
     const guardar = async (publicarDespues: boolean) => {
-        if (!form) return
-        if (!form.titulo.trim()) { toast({ description: "Escribe el título de la oferta.", variant: "destructive" }); return }
+        if (!form || enviando.current) return
+        const falta = faltaEnOferta(form)
+        if (falta) { toast({ title: "Falta un dato", description: falta, variant: "destructive" }); return }
+        enviando.current = true
         setGuardando(true)
+        let id = form.id
         try {
             const datos = {
                 titulo: form.titulo, descripcion: form.descripcion, tipo: form.tipo,
@@ -220,8 +252,19 @@ export default function OfertasPage() {
             cuerpo.append("datos", JSON.stringify(datos))
             if (imagen) cuerpo.append("imagen", imagen)
             const cfg = { headers: { "Content-Type": "multipart/form-data" } }
-            const r = form.id ? await apiClient.put(`/ofertas/${form.id}`, cuerpo, cfg) : await apiClient.post("/ofertas", cuerpo, cfg)
-            const id = r.data?.data?.id_oferta ?? form.id
+            const r = id ? await apiClient.put(`/ofertas/${id}`, cuerpo, cfg) : await apiClient.post("/ofertas", cuerpo, cfg)
+            const guardada = r.data?.data ?? {}
+            id = Number(guardada.id_oferta) || id
+            // Desde aquí el formulario edita ESTA oferta: si algo falla después, reintentar no crea otra.
+            setImagen(null)
+            setForm((f) => (f ? { ...f, id, estado: guardada.estado ?? f.estado ?? "borrador", imagen_url: guardada.imagen_url ?? null, quitar_imagen: false } : f))
+        } catch (e) {
+            toast({ title: "No se pudo guardar", description: mensajeDe(e, "Inténtalo de nuevo."), variant: "destructive" })
+            enviando.current = false
+            setGuardando(false)
+            return
+        }
+        try {
             if (publicarDespues && id) {
                 await apiClient.post(`/ofertas/${id}/publicar`)
                 toast({ description: "Oferta publicada: ya la ven los clientes." })
@@ -229,12 +272,13 @@ export default function OfertasPage() {
                 toast({ description: form.id ? "Cambios guardados." : "Oferta guardada como borrador." })
             }
             setForm(null)
-            await cargar()
         } catch (e) {
-            toast({ title: "No se pudo guardar", description: mensajeDe(e, "Inténtalo de nuevo."), variant: "destructive" })
-            await cargar()
+            // Quedó guardada como borrador; el formulario sigue abierto sobre la misma oferta.
+            toast({ title: "Guardada como borrador, pero no se pudo publicar", description: mensajeDe(e, "Inténtalo de nuevo."), variant: "destructive" })
         } finally {
+            enviando.current = false
             setGuardando(false)
+            await cargar()
         }
     }
 
@@ -384,7 +428,7 @@ export default function OfertasPage() {
 
 function FormularioOferta({ form, setForm, imagen, setImagen, zonas, condiciones, guardando, onGuardar, onCerrar }: {
     form: Formulario
-    setForm: (f: Formulario | null) => void
+    setForm: React.Dispatch<React.SetStateAction<Formulario | null>>
     imagen: File | null
     setImagen: (f: File | null) => void
     zonas: { id: number; nombre: string }[]
@@ -393,7 +437,7 @@ function FormularioOferta({ form, setForm, imagen, setImagen, zonas, condiciones
     onGuardar: (publicar: boolean) => void
     onCerrar: () => void
 }) {
-    const cambiar = (c: Partial<Formulario>) => setForm({ ...form, ...c })
+    const cambiar = (c: Partial<Formulario>) => setForm((f) => (f ? { ...f, ...c } : f))
     const archivo = useRef<HTMLInputElement>(null)
     const vistaPrevia = useMemo(() => (imagen ? URL.createObjectURL(imagen) : null), [imagen])
     useEffect(() => () => { if (vistaPrevia) URL.revokeObjectURL(vistaPrevia) }, [vistaPrevia])
@@ -416,8 +460,12 @@ function FormularioOferta({ form, setForm, imagen, setImagen, zonas, condiciones
         <Dialog open onOpenChange={(v) => !v && onCerrar()}>
             <DialogContent className="max-h-[92vh] max-w-3xl overflow-y-auto">
                 <DialogHeader>
-                    <DialogTitle>{form.id ? "Editar oferta" : "Nueva oferta"}</DialogTitle>
-                    <DialogDescription>Se guarda como borrador. Los clientes la ven solo cuando la publicas.</DialogDescription>
+                    <DialogTitle>{form.id ? `Editar oferta #${form.id}` : "Nueva oferta"}</DialogTitle>
+                    <DialogDescription>
+                        {form.estado === "publicada"
+                            ? "Está publicada: los cambios se ven de inmediato en la web de clientes."
+                            : form.id ? "Es un borrador: los clientes no la ven hasta que la publiques." : "Se guarda como borrador. Los clientes la ven solo cuando la publicas."}
+                    </DialogDescription>
                 </DialogHeader>
 
                 <div className="space-y-5">
@@ -527,12 +575,20 @@ function FormularioOferta({ form, setForm, imagen, setImagen, zonas, condiciones
 
                 <DialogFooter className="gap-2 sm:gap-0">
                     <Button variant="outline" onClick={onCerrar} disabled={guardando}>Cancelar</Button>
-                    <Button variant="secondary" onClick={() => onGuardar(false)} disabled={guardando}>
-                        {guardando && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}Guardar
-                    </Button>
-                    <Button onClick={() => onGuardar(true)} disabled={guardando}>
-                        <Send className="mr-2 h-4 w-4" />Guardar y publicar
-                    </Button>
+                    {form.estado === "publicada" ? (
+                        <Button onClick={() => onGuardar(false)} disabled={guardando}>
+                            {guardando && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}Guardar cambios
+                        </Button>
+                    ) : (
+                        <>
+                            <Button variant="secondary" onClick={() => onGuardar(false)} disabled={guardando}>
+                                {guardando && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}{form.id ? "Guardar cambios" : "Guardar borrador"}
+                            </Button>
+                            <Button onClick={() => onGuardar(true)} disabled={guardando}>
+                                <Send className="mr-2 h-4 w-4" />Guardar y publicar
+                            </Button>
+                        </>
+                    )}
                 </DialogFooter>
             </DialogContent>
         </Dialog>
