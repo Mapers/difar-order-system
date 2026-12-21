@@ -251,3 +251,17 @@ export function observacionPorDefecto(items: { operacion: string; saldo: number 
         + 'El sobrante no se puede aplicar (redondeo del depósito en agente o banco) y no queda '
         + `como saldo a favor. Registrar en ${cuenta} Ingresos por redondeo.`
 }
+
+/** Tope del sobrante que el vendedor puede marcar como excedente no aplicable en el formulario (igual que la app). */
+export const EXCEDENTE_MINIMO = 0.5
+
+/** Sobrante de un depósito que cabe como excedente no aplicable: mayor a 0 y hasta S/ 0.50. */
+export function esExcedenteMinimo(sobra: number) {
+    const c = cent(sobra)
+    return c > 0 && c <= cent(EXCEDENTE_MINIMO)
+}
+
+/** N° de operación para comparar depósitos: sin espacios ni ceros a la izquierda (como `claveOperacion` de la app). */
+export function claveOperacion(operacion: string | null | undefined) {
+    return String(operacion ?? '').trim().replace(/^0+(?=.)/, '')
+}

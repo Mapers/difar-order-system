@@ -33,7 +33,7 @@ import {
     ZonaOption
 } from "@/app/types/planilla-types";
 import {errorMontosPlanilla, fmtFecha, fmtMoney, fmtRel, totalDocumentos} from "@/lib/planilla.helper";
-import { observacionPorDefecto, ReglaExcedente, SobranteDeposito, sobrantesAlEnviar } from '@/lib/conciliacionPlanilla'
+import { claveOperacion, esExcedenteMinimo, observacionPorDefecto, ReglaExcedente, SobranteDeposito, sobrantesAlEnviar } from '@/lib/conciliacionPlanilla'
 import { InfoDepositos, obtenerInfoDepositos } from '@/components/contabilidad/planilla-cobranza/DepositosPlanilla'
 import ZonaCombobox from "@/components/contabilidad/planilla-cobranza/ZonaComboBox";
 import MiniTabla from "@/components/contabilidad/planilla-cobranza/Minitabla";
@@ -171,7 +171,15 @@ interface VoucherCompartido {
     importe:          number
     /** Lo ya registrado en la planilla con este depósito (mismo banco y N° de operación). */
     asignado:         number
+    /** Quién hizo el depósito: un depósito ya registrado conserva su titular (igual que la app). */
+    titular?:         Titular | null
+    /** Cliente del depósito (titular CLIENTE): la otra factura es del mismo cliente. */
+    cliente?:         { sel: IClient | null; codigo: string; nombre: string }
 }
+/** Quién hizo el depósito: el cliente (solo paga sus facturas) o el vendedor (lo reparte entre facturas). */
+type Titular = 'CLIENTE' | 'VENDEDOR'
+/** Qué se hace con lo que sobra del voucher al agregar el registro (los botones de la app). */
+type ModoSobrante = 'normal' | 'usar' | 'dejar' | 'noAplicable'
 const quedanDe = (v: VoucherCompartido) => v.importe - v.asignado
 
 const VOUCHER_ACCEPT = 'image/jpeg,image/png,image/webp,application/pdf,.jpg,.jpeg,.png,.webp,.pdf'
@@ -437,6 +445,12 @@ export default function SeccionVendedor({
     const [depositosExtra, setDepositosExtra] = useState<DepositoExtra[]>([])
     const [compartido,     setCompartido]     = useState<VoucherCompartido | null>(null)
     const [preguntaCompartido, setPreguntaCompartido] = useState<VoucherCompartido | null>(null)
+    // ¿Quién hizo el depósito? Obligatorio, como en la app: de eso depende qué se puede hacer con lo que sobra.
+    const [titular, setTitular] = useState<Titular | null>(null)
+    const [errTitular, setErrTitular] = useState<string | undefined>(undefined)
+    // Depósitos cuyo sobrante mínimo (hasta S/ 0.50) el vendedor ya marcó como EXCEDENTE NO APLICABLE en el formulario
+    // (como la app): al enviar la planilla llegan preseleccionados; la decisión final es en ese diálogo.
+    const [marcadosNoAplicable, setMarcadosNoAplicable] = useState<Record<number, { clave: string; operacion: string; monto: number }[]>>({})
     const [confirmVarios,  setConfirmVarios]  = useState<{ registro: NuevoDetalle; files: File[] }[] | null>(null)
     /** Cada lectura lleva un número: si el voucher cambió mientras se leía, la respuesta vieja se descarta. */
     const lecturaN = useRef(0)
@@ -764,6 +778,8 @@ export default function SeccionVendedor({
         setImporteVoucher('')
         setBloqueados([])
         setCompartido(null)
+        setTitular(null)
+        setErrTitular(undefined)
         setRevisarOpen(false)
         setRecibo(null)
         setSelectedClient(null)
@@ -794,7 +810,7 @@ export default function SeccionVendedor({
 
     const descBanco = (cod?: string) => bancos.find(b => b.CodigoEntidadFinanciera === cod)?.DescripcionEntidadFinanciera
 
-    const handleAgregar = async () => {
+    const handleAgregar = async (modo: ModoSobrante = 'normal') => {
         if (!planillaActiva) return
         if (lectura === 'leyendo') {
             toast({ title: 'Leyendo el voucher', description: 'Espera a que termine la lectura del voucher.', variant: 'warning' })
@@ -805,12 +821,16 @@ export default function SeccionVendedor({
             return
         }
         const errs = validar()
-        const n = Object.keys(errs).length
+        // Mismas validaciones que la app (y que el servidor): quién depositó y, si fue el cliente, cuál.
+        const errT = !titular ? 'Indica quién hizo el depósito: el cliente o tú (vendedor).'
+            : titular === 'CLIENTE' && !formReg.codigo_cliente.trim() ? 'Elige el cliente que hizo el depósito.' : undefined
+        const n = Object.keys(errs).length + (errT ? 1 : 0)
+        setErrTitular(errT)
         if (n > 0) {
             setErrores(errs)
             toast({
                 title:       'Revisa el registro',
-                description: n === 1 ? Object.values(errs)[0] : `Completa los ${n} campos marcados en rojo.`,
+                description: n === 1 ? (Object.values(errs)[0] ?? errT) : `Completa los ${n} campos marcados en rojo.`,
                 variant:     'warning',
             })
             return
@@ -828,6 +848,8 @@ export default function SeccionVendedor({
             if (e) { toast({ title: `Depósito ${i + 2}`, description: e, variant: 'warning' }); return }
         }
         const t = (s: string) => s.trim() || undefined
+        // Importe del voucher: con él el servidor sabe cuánto queda del depósito (sobrante, saldo a favor, excedente).
+        const impDeposito = compartido?.importe ?? num(importeVoucher)
         const registro: NuevoDetalle = {
             codigo_cliente:   t(formReg.codigo_cliente),
             nombre_cliente:   formReg.nombre_cliente.trim(),
@@ -841,6 +863,8 @@ export default function SeccionVendedor({
             desc_banco:       descBanco(formReg.cod_banco) || t(formReg.desc_banco),
             fecha_deposito:   t(formReg.fecha_deposito),
             numero_operacion: t(formReg.numero_operacion),
+            importe_deposito: impDeposito > 0 ? impDeposito : undefined,
+            titular_deposito: titular ?? undefined,
         }
         const todos = [
             { registro, files: voucher ? [voucher.file] : [] },
@@ -852,6 +876,7 @@ export default function SeccionVendedor({
                     desc_banco:       descBanco(x.datos.cod_banco),
                     fecha_deposito:   x.datos.fecha,
                     numero_operacion: x.datos.numero_operacion,
+                    importe_deposito: x.datos.importe,
                 } as NuevoDetalle,
                 files: [x.file],
             })),
@@ -871,10 +896,10 @@ export default function SeccionVendedor({
         }
         // Varios depósitos: se avisa que se generan varios registros de la misma factura.
         if (todos.length > 1) { setConfirmVarios(todos); return }
-        await ejecutarAgregar(todos)
+        await ejecutarAgregar(todos, modo)
     }
 
-    const ejecutarAgregar = async (todos: { registro: NuevoDetalle; files: File[] }[]) => {
+    const ejecutarAgregar = async (todos: { registro: NuevoDetalle; files: File[] }[], modo: ModoSobrante = 'normal') => {
         if (!planillaActiva) return
         const id = planillaActiva.id_planilla
         const varios = todos.length > 1
@@ -908,11 +933,45 @@ export default function SeccionVendedor({
             const v: VoucherCompartido = {
                 file: vfile, cod_banco: reg.cod_banco, desc_banco: reg.desc_banco,
                 fecha_deposito: reg.fecha_deposito, numero_operacion: reg.numero_operacion,
-                importe: impVoucher, asignado,
+                importe: compartido?.importe ?? impVoucher, asignado,
+                titular: (reg.titular_deposito as Titular | undefined) ?? null,
+                cliente: { sel: selectedClient, codigo: reg.codigo_cliente ?? '', nombre: reg.nombre_cliente },
             }
-            if (quedanDe(v) > 0.009) setPreguntaCompartido(v)
+            // Lo que sobra se decidió en el formulario (como en la app): no aplicable, otra factura o dejarlo.
+            // Solo si no se eligió nada (el sobrante no se veía en el formulario) se pregunta por otra factura.
+            if (modo === 'noAplicable' && esExcedenteMinimo(quedanDe(v))) marcarNoAplicable(v)
+            else if (modo === 'usar' && quedanDe(v) > 0.009) iniciarCompartido(v)
+            else if (modo === 'normal' && quedanDe(v) > 0.009) setPreguntaCompartido(v)
         }
     }
+
+    /**
+     * El sobrante mínimo del depósito queda como excedente no aplicable: al enviar la planilla llega preseleccionado
+     * (con la observación para Contabilidad), donde todavía se puede cambiar la decisión.
+     */
+    const marcarNoAplicable = (v: VoucherCompartido) => {
+        if (!planillaActiva) return
+        const id = planillaActiva.id_planilla
+        const clave = claveOperacion(v.numero_operacion)
+        const monto = Math.round(quedanDe(v) * 100) / 100
+        setMarcadosNoAplicable(m => ({
+            ...m,
+            [id]: [...(m[id] ?? []).filter(x => x.clave !== clave), { clave, operacion: v.numero_operacion, monto }],
+        }))
+        toast({
+            title: 'Excedente no aplicable',
+            description: `Los ${fmtMoney(monto)} del depósito Op. ${v.numero_operacion} quedan como excedente no aplicable: `
+                + 'al enviar la planilla van con una observación para Contabilidad (ahí puedes cambiar la decisión).',
+        })
+    }
+    const quitarNoAplicable = (clave: string) => {
+        if (!planillaActiva) return
+        const id = planillaActiva.id_planilla
+        setMarcadosNoAplicable(m => ({ ...m, [id]: (m[id] ?? []).filter(x => x.clave !== clave) }))
+    }
+    // Solo las marcas cuyo depósito sigue en la planilla: si se elimina el registro, la marca deja de valer.
+    const noAplicablesMarcados = (planillaActiva ? marcadosNoAplicable[planillaActiva.id_planilla] ?? [] : [])
+        .filter(m => detalle.some(r => claveOperacion(r.numero_operacion) === m.clave))
 
     /** Nuevo registro con el mismo voucher: depósito bloqueado y cobrado = lo que queda. */
     const iniciarCompartido = (v: VoucherCompartido) => {
@@ -931,12 +990,22 @@ export default function SeccionVendedor({
         setBloqueados(CAMPOS_VOUCHER.map(c => c.k))
         setLectura('leido')
         setCompartido(v)
+        // El depósito conserva su titular; el del cliente solo paga facturas de ese cliente.
+        setTitular(v.titular ?? null)
+        if (v.titular === 'CLIENTE' && v.cliente?.codigo) {
+            setSelectedClient(v.cliente.sel)
+            setFormReg(p => ({ ...p, codigo_cliente: v.cliente!.codigo, nombre_cliente: v.cliente!.nombre }))
+        }
     }
 
     // "No cuadra": el cobrado contra lo que dice el voucher (o lo que queda del voucher compartido).
     const sumaVoucher = compartido ? quedanDe(compartido) : num(importeVoucher)
     const cobradoN = num(formReg.importe_cobrado)
     const difiereImporte = !!voucher && sumaVoucher > 0 && cobradoN > 0 && Math.abs(cobradoN - sumaVoucher) > 0.009
+    // Sobra hasta S/ 0.50 del voucher (redondeo del agente o banco): se puede marcar como excedente no aplicable.
+    const sobraVoucher = !!voucher && sumaVoucher > 0 && cobradoN > 0 ? Math.round((sumaVoucher - cobradoN) * 100) / 100 : 0
+    const haySobra = depositosExtra.length === 0 && sobraVoucher > 0.009
+    const sobraMinima = haySobra && esExcedenteMinimo(sobraVoucher)
 
     // Sobrantes de los depósitos al enviar (regla 18/12/2026): los del vendedor de hasta S/ 0.50 van como excedente no
     // aplicable; los del cliente los decide el vendedor (saldo a favor o no aplicable). Va una observación por defecto.
@@ -970,7 +1039,9 @@ export default function SeccionVendedor({
             return
         }
         setEnvio({ declarables, regla: info?.regla ?? null })
-        setClienteNoAplicable([])
+        // Lo que el vendedor ya marcó no aplicable en el formulario llega preseleccionado (se puede cambiar aquí).
+        const claves = noAplicablesMarcados.map(x => x.clave)
+        setClienteNoAplicable(declarables.filter(x => x.delCliente && claves.includes(claveOperacion(x.operacion))).map(x => x.id_deposito))
         setObsEditada(false)
         setConfirmOpen(true)
     }
@@ -984,6 +1055,8 @@ export default function SeccionVendedor({
             : null
         const p = await onEnviarPlanilla(planillaActiva.id_planilla, vendedorInfo, decision)
         if (p) {
+            const idEnviada = planillaActiva.id_planilla
+            setMarcadosNoAplicable(m => { const n = { ...m }; delete n[idEnviada]; return n })
             cargarMisPlanillas()
             limpiarRegistro()
             onLimpiar()
@@ -1237,6 +1310,7 @@ export default function SeccionVendedor({
                         <DialogTitle className="text-center">Este voucher cubre más documentos</DialogTitle>
                         <DialogDescription className="text-center">
                             El depósito es mayor a lo que registraste. Si pagó otra factura (del mismo u otro cliente), agrégala con este mismo voucher.
+                            {preguntaCompartido && esExcedenteMinimo(quedanDe(preguntaCompartido)) && ' Si lo que sobra es redondeo del agente o banco y ya no se puede aplicar, márcalo como excedente no aplicable.'}
                         </DialogDescription>
                     </DialogHeader>
                     {preguntaCompartido && (
@@ -1260,6 +1334,13 @@ export default function SeccionVendedor({
                     )}
                     <DialogFooter className="gap-2">
                         <Button variant="outline" onClick={() => setPreguntaCompartido(null)}>No, terminar</Button>
+                        {preguntaCompartido && esExcedenteMinimo(quedanDe(preguntaCompartido)) && (
+                            <Button variant="outline" data-guia="excedente-no-aplicable-dialogo"
+                                    className="border-sky-300 text-sky-700 hover:bg-sky-50 dark:text-sky-400"
+                                    onClick={() => { const v = preguntaCompartido; setPreguntaCompartido(null); if (v) marcarNoAplicable(v) }}>
+                                No aplicable
+                            </Button>
+                        )}
                         <Button className="gap-1.5 bg-sky-600 text-white hover:bg-sky-700"
                                 onClick={() => { const v = preguntaCompartido; setPreguntaCompartido(null); if (v) iniciarCompartido(v) }}>
                             <Plus className="h-4 w-4" /> Agregar otra factura
@@ -1755,6 +1836,32 @@ export default function SeccionVendedor({
                                     <span className="ml-auto shrink-0 rounded-full border border-emerald-200 bg-background px-2 py-0.5 text-[10px] font-medium text-emerald-700 dark:border-emerald-900 dark:text-emerald-300">Paso 2 de 2</span>
                                 </div>
                                 <div className="p-4 sm:p-5 space-y-4">
+                                    {/* ¿Quién hizo el depósito? Obligatorio, igual que en la app. */}
+                                    <div data-guia="registro-titular" className={`space-y-2 rounded-xl border p-3 sm:p-4 ${errTitular ? 'border-red-300 bg-red-50/40 dark:border-red-900 dark:bg-red-950/10' : 'border-slate-200 bg-slate-50/60 dark:border-slate-800 dark:bg-slate-900/40'}`}>
+                                        <p className="text-sm font-semibold leading-tight text-foreground">¿Quién hizo el depósito? *</p>
+                                        <div className="grid grid-cols-2 gap-2">
+                                            {([['CLIENTE', 'El cliente'], ['VENDEDOR', 'Yo (vendedor)']] as [Titular, string][]).map(([k, txt]) => (
+                                                <Button
+                                                    key={k} type="button"
+                                                    variant={titular === k ? 'default' : 'outline'}
+                                                    data-guia={`titular-${k.toLowerCase()}`}
+                                                    aria-pressed={titular === k}
+                                                    // Un depósito ya registrado conserva su titular.
+                                                    disabled={guardando || !!compartido}
+                                                    onClick={() => { setTitular(k); setErrTitular(undefined) }}
+                                                    className={`h-10 ${titular === k ? 'bg-sky-600 text-white hover:bg-sky-700' : ''}`}
+                                                >
+                                                    {txt}
+                                                </Button>
+                                            ))}
+                                        </div>
+                                        <ErrorCampo msg={errTitular} />
+                                        <details className="text-[11px] leading-snug text-muted-foreground">
+                                            <summary className="cursor-pointer select-none">¿Cuál elijo?</summary>
+                                            <p className="mt-1">El cliente: él depositó, yapeó o plineó a DIFAR. Ese depósito solo paga facturas de este cliente; lo que sobre queda como saldo a favor de él para otra factura suya (la puede usar cualquier vendedor).</p>
+                                            <p className="mt-1">Yo (vendedor): tú depositaste o yapeaste lo que cobraste. Puedes repartirlo entre facturas de uno o varios clientes; solo tú puedes usarlo.</p>
+                                        </details>
+                                    </div>
                                     <div className="rounded-xl border border-slate-200 bg-slate-50/60 p-3 sm:p-4 dark:border-slate-800 dark:bg-slate-900/40">
                                         <div className="mb-3 flex items-center gap-2">
                                             <span className="flex h-6 w-6 items-center justify-center rounded-md bg-sky-100 text-sky-600 dark:bg-sky-950 dark:text-sky-400">
@@ -1829,6 +1936,19 @@ export default function SeccionVendedor({
                                                     <AlertCircle className="mt-0.5 h-3 w-3 shrink-0" />
                                                     {compartido ? 'Del voucher quedan' : 'El voucher dice'} S/ {sumaVoucher.toFixed(2)}{' '}
                                                     {conRecibo ? 'y el recibo dice' : 'y el importe cobrado es'} S/ {cobradoN.toFixed(2)}.
+                                                </p>
+                                            )}
+                                            {haySobra && (
+                                                <p data-guia="aviso-excedente" className="text-[11px] leading-snug text-sky-700 dark:text-sky-400">
+                                                    {titular === 'CLIENTE'
+                                                        ? `Sobran ${fmtMoney(sobraVoucher)} del depósito del cliente: puedes usarlos en otra factura de `
+                                                            + `${formReg.nombre_cliente.trim() || 'este cliente'}. Si no, quedan como saldo a favor de él`
+                                                            + `${sobraMinima ? ' o, si es redondeo del agente o banco, márcalos como excedente no aplicable' : ''}.`
+                                                        : titular === 'VENDEDOR' && sobraMinima
+                                                        ? `Sobran ${fmtMoney(sobraVoucher)} del voucher: úsalos en otra factura o, si ya no se pueden aplicar `
+                                                            + '(redondeo del depósito), márcalos como excedente no aplicable.'
+                                                        : `Sobran ${fmtMoney(sobraVoucher)} del voucher: puedes usarlos en otra factura del mismo u otro cliente `
+                                                            + '("Agregar y usar…"). Si no, quedan en "Saldo de vouchers por asignar" de la planilla.'}
                                                 </p>
                                             )}
                                         </div>
@@ -2063,20 +2183,72 @@ export default function SeccionVendedor({
                                         >
                                             <Eraser className="h-4 w-4" /> <span className="hidden sm:inline">Limpiar</span>
                                         </Button>
+                                        {/* Lo que sobra del voucher se decide aquí mismo, con las mismas opciones de la app. */}
                                         <Button
                                             data-guia="agregar-registro"
-                                            onClick={handleAgregar}
+                                            onClick={() => handleAgregar(haySobra ? 'usar' : 'normal')}
                                             disabled={guardando}
-                                            className="h-11 flex-1 border-2 border-dashed border-sky-300 bg-sky-50 text-sky-700 hover:bg-sky-100 hover:border-sky-400"
+                                            className="h-auto min-h-11 flex-1 whitespace-normal border-2 border-dashed border-sky-300 bg-sky-50 text-sky-700 hover:bg-sky-100 hover:border-sky-400"
                                         >
                                             {guardando ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : <Plus className="h-4 w-4 mr-2" />}
-                                            {depositosExtra.length > 0
+                                            {haySobra
+                                                ? `Agregar y usar S/ ${sobraVoucher.toFixed(2)} en otra factura${titular === 'CLIENTE' ? ' del cliente' : ''}`
+                                                : depositosExtra.length > 0
                                                 ? `Agregar ${depositosExtra.length + 1} registros a la planilla`
                                                 : 'Agregar registro a la planilla'}
                                         </Button>
                                     </div>
+                                    {/* Lo que sobra de un depósito del vendedor no se puede dejar: se usa en otra factura de esta planilla. */}
+                                    {haySobra && titular !== 'VENDEDOR' && (
+                                        <Button
+                                            type="button" variant="outline"
+                                            data-guia="agregar-dejar"
+                                            onClick={() => handleAgregar('dejar')}
+                                            disabled={guardando}
+                                            className="h-auto min-h-10 w-full whitespace-normal"
+                                        >
+                                            {titular === 'CLIENTE'
+                                                ? `Agregar y dejar S/ ${sobraVoucher.toFixed(2)} a favor del cliente`
+                                                : 'Agregar sin usar el excedente'}
+                                        </Button>
+                                    )}
+                                    {/* Hasta S/ 0.50 que ya no se aplica (redondeo del agente o banco): no queda a favor del cliente. */}
+                                    {sobraMinima && titular !== null && (
+                                        <Button
+                                            type="button" variant="outline"
+                                            data-guia="agregar-no-aplicable"
+                                            onClick={() => handleAgregar('noAplicable')}
+                                            disabled={guardando}
+                                            className="h-auto min-h-10 w-full whitespace-normal border-sky-300 text-sky-700 hover:bg-sky-50 dark:text-sky-400"
+                                        >
+                                            Agregar: S/ {sobraVoucher.toFixed(2)} como excedente no aplicable
+                                        </Button>
+                                    )}
+                                    {haySobra && titular === 'VENDEDOR' && !sobraMinima && (
+                                        <p data-guia="excedente-vendedor-obligatorio" className="text-center text-xs text-muted-foreground">
+                                            Lo que sobra de tu depósito debe aplicarse a otra factura antes de enviar la planilla.
+                                        </p>
+                                    )}
                                 </div>
                             </div>
+
+                            {noAplicablesMarcados.length > 0 && (
+                                <div className="space-y-1.5 rounded-xl border border-sky-200 bg-sky-50/60 px-4 py-3 text-sm dark:border-sky-900 dark:bg-sky-950/20">
+                                    <p className="font-semibold text-sky-800 dark:text-sky-300">Excedentes no aplicables marcados</p>
+                                    {noAplicablesMarcados.map(x => (
+                                        <div key={x.clave} className="flex flex-wrap items-center justify-between gap-2">
+                                            <span>
+                                                <span className="font-mono font-bold">Op. {x.operacion} · {fmtMoney(x.monto)}</span>
+                                                <span className="ml-2 text-xs text-sky-700 dark:text-sky-400">Excedente no aplicable: va con observación para Contabilidad al enviar</span>
+                                            </span>
+                                            <Button type="button" variant="ghost" size="sm" className="h-7 px-2 text-xs"
+                                                    disabled={guardando || enviando} onClick={() => quitarNoAplicable(x.clave)}>
+                                                Quitar
+                                            </Button>
+                                        </div>
+                                    ))}
+                                </div>
+                            )}
 
                             <div className="bg-background border border-border rounded-xl overflow-hidden shadow-sm">
                                 <div className="flex items-center justify-between px-4 py-3 border-b border-border bg-muted">

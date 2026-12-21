@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { conciliarPlanilla, observacionPorDefecto, sobrantesAlEnviar, type DepositoPlanilla, type RegistroConciliacion } from '../conciliacionPlanilla.ts'
+import { claveOperacion, conciliarPlanilla, esExcedenteMinimo, observacionPorDefecto, sobrantesAlEnviar, type DepositoPlanilla, type RegistroConciliacion } from '../conciliacionPlanilla.ts'
 
 // Planilla 005657 (id 80): CASANA deposita 1,380 para una factura de 707.20; FLORES (vendedor) 100.
 const registros: RegistroConciliacion[] = [
@@ -126,4 +126,33 @@ test('observacion por defecto igual a la del servidor', () => {
     assert.equal(observacionPorDefecto([{ operacion: '8396', saldo: 0.04 }, { operacion: '13784', saldo: 0.4 }]),
         'Excedente no aplicable de depósitos por S/ 0.44 (Op. 8396: S/ 0.04; Op. 13784: S/ 0.40). '
         + 'El sobrante no se puede aplicar (redondeo del depósito en agente o banco) y no queda como saldo a favor. Registrar en 7590102 Ingresos por redondeo.')
+})
+
+test('excedente minimo: mas de 0 y hasta S/ 0.50 (igual que la app)', () => {
+    assert.equal(esExcedenteMinimo(0), false)
+    assert.equal(esExcedenteMinimo(-0.1), false)
+    assert.equal(esExcedenteMinimo(0.01), true)
+    assert.equal(esExcedenteMinimo(0.5), true)
+    assert.equal(esExcedenteMinimo(0.51), false)
+    assert.equal(esExcedenteMinimo(500 - 499.7), true, 'sin error de coma flotante')
+})
+
+test('clave de operacion: sin espacios ni ceros a la izquierda', () => {
+    assert.equal(claveOperacion(' 0190759 '), '190759')
+    assert.equal(claveOperacion('190759'), '190759')
+    assert.equal(claveOperacion('0'), '0')
+    assert.equal(claveOperacion('000'), '0')
+    assert.equal(claveOperacion(null), '')
+})
+
+test('lo marcado en el formulario llega preseleccionado al enviar (solo depositos del cliente)', () => {
+    const deps = [
+        dep({ id_deposito: 21, numero_operacion: '0190759', importe: 500, aplicado: 499.7, por_distribuir: 0.3, titular: 'CLIENTE', nombre_cliente: 'CASANA' }),
+        dep({ id_deposito: 22, numero_operacion: '555', importe: 100, aplicado: 99.9, por_distribuir: 0.1, titular: 'CLIENTE', nombre_cliente: 'FLORES' }),
+        dep({ id_deposito: 23, numero_operacion: '777', importe: 50, aplicado: 49.8, por_distribuir: 0.2, titular: 'VENDEDOR' }),
+    ]
+    const { declarables } = sobrantesAlEnviar(80, deps, { maximo: 0.5, cuenta: '7590102' })
+    const marcados = [claveOperacion('190759'), claveOperacion('777')]
+    const preseleccion = declarables.filter(x => x.delCliente && marcados.includes(claveOperacion(x.operacion))).map(x => x.id_deposito)
+    assert.deepEqual(preseleccion, [21], 'el del vendedor siempre va como no aplicable; no necesita preseleccion')
 })

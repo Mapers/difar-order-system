@@ -101,6 +101,10 @@ export interface NuevoDetalle {
     desc_banco?:       string
     fecha_deposito?:   string
     numero_operacion?: string
+    /** Importe del voucher: con él el servidor controla cuánto queda del depósito (igual que la app). */
+    importe_deposito?: number
+    /** Quién hizo el depósito (igual que la app). */
+    titular_deposito?: 'CLIENTE' | 'VENDEDOR'
     // Sin numero_cheque: contabilidad ya no acepta cheques (el backend los rechaza).
 }
 
