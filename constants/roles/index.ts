@@ -17,7 +17,7 @@ import {
     FileBarChart, FileSpreadsheet, FileCode2, FileCheck2, Truck, ListTree,
     BookText, Library, Landmark, Calculator, Database,
     Contact, DollarSign, Boxes, Percent, CalendarDays,
-    Warehouse, PackagePlus, PackageMinus, CloudUpload
+    Warehouse, PackagePlus, PackageMinus, CloudUpload, Megaphone
 } from "lucide-react";
 
 export interface NavItem {
@@ -88,6 +88,7 @@ export const ICON_MAP: Record<string, React.ComponentType<{ className?: string }
     "/dashboard/usuarios": UserCog,
     "/dashboard/roles": Notebook,
     "/dashboard/escalas-bonificaciones": Gift,
+    "/dashboard/ofertas": Megaphone,
     "/dashboard/ruta-semanal": Map,
     "/dashboard/configuraciones": Settings,
 };
