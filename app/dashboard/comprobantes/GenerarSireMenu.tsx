@@ -114,8 +114,9 @@ function armarFila(c: Comprobante, cuo: number, periodo: string) {
     const esNC = esNotaCredito(c)
 
     const anulado  = Boolean(c.anulado)
-    // SUNAT pide la base e IGV CON la operación gratuita incluida (bonificado),
-    // y además declararla aparte en "Valor OP Gratuitas".
+    // El bonificado (operación gratuita) NO va en la base imponible ni en el IGV:
+    // se declara aparte en "Valor OP Gratuitas". La base/IGV son solo lo gravado,
+    // igual que el Registro de Ventas. Así base + IGV = Total del comprobante.
     const gratuito = n2((c as any).total_gratuito)
     // NC que modifica un comprobante de un PERIODO ANTERIOR: SUNAT exige BI Gravada
     // e IGV en 0, y el importe va en "Dscto BI" y "Dscto IGV / IPM" (así lo trae la
@@ -123,8 +124,8 @@ function armarFila(c: Comprobante, cuo: number, periodo: string) {
     // anuladas van todo en 0.
     const esNCpasada = esNC && periodoDe(c.ref_fecha) !== '' && periodoDe(c.ref_fecha) < periodo
 
-    const baseGrav = anulado ? 0 : n2(n2(c.total_gravada) + gratuito)
-    const igvGrav  = anulado ? 0 : n2(n2(c.total_igv) + gratuito * 0.18)
+    const baseGrav = anulado ? 0 : n2(c.total_gravada)
+    const igvGrav  = anulado ? 0 : n2(c.total_igv)
 
     const biGravada = esNCpasada ? 0 : baseGrav
     const igvIpm    = esNCpasada ? 0 : igvGrav
