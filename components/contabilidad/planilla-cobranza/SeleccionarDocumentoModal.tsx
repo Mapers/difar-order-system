@@ -16,6 +16,7 @@ import {
 } from 'lucide-react'
 import apiClient from '@/app/api/client'
 import { format, parseISO } from 'date-fns'
+import { motivoError } from '@/lib/registroPlanilla'
 
 export interface DocumentoCliente {
     IdKardexClientes:  number
@@ -142,8 +143,9 @@ export function SeleccionarDocumentoModal({
 
             const filas: DocumentoCliente[] = res.data?.data?.data ?? []
             setDocs(consolidar ? consolidarPendientes(filas) : filas)
-        } catch {
-            setError('No se pudieron cargar los documentos del cliente.')
+        } catch (e) {
+            // En la planilla, como la app: el motivo que dio el servidor.
+            setError(agrupado ? motivoError(e, 'No se pudieron cargar los documentos del cliente.') : 'No se pudieron cargar los documentos del cliente.')
             setDocs([])
         } finally {
             setLoading(false)
@@ -152,6 +154,8 @@ export function SeleccionarDocumentoModal({
 
     const filtrados = docs.filter(d => {
         const q = search.trim().toLowerCase()
+        // En la planilla se busca como en la app: por "serie-número" y por la abreviatura del tipo.
+        if (agrupado) return !q || `${d.SerieDoc ?? ''}-${d.NumeroDoc ?? ''}`.toLowerCase().includes(q) || (d.Abre_Doc ?? '').toLowerCase().includes(q)
         return (
             (d.documento_completo ?? '').toLowerCase().includes(q) ||
             `${d.SerieDoc ?? ''}-${d.NumeroDoc ?? ''}`.toLowerCase().includes(q) ||
@@ -206,13 +210,13 @@ export function SeleccionarDocumentoModal({
                     {loading ? (
                         <div className="flex flex-col items-center justify-center h-48 gap-3 text-muted-foreground">
                             <Loader2 className="h-8 w-8 animate-spin" />
-                            <p className="text-sm">Cargando documentos...</p>
+                            {!agrupado && <p className="text-sm">Cargando documentos...</p>}
                         </div>
                     ) : error ? (
                         <div className="flex flex-col items-center justify-center h-48 gap-3 text-red-400">
                             <AlertCircle className="h-8 w-8" />
                             <p className="text-sm">{error}</p>
-                            <Button size="sm" variant="outline" onClick={fetchDocs}>Reintentar</Button>
+                            {!agrupado && <Button size="sm" variant="outline" onClick={fetchDocs}>Reintentar</Button>}
                         </div>
                     ) : !codCliente ? (
                         <div className="flex flex-col items-center justify-center h-48 gap-2 text-muted-foreground">
@@ -341,6 +345,7 @@ export function SeleccionarDocumentoModal({
                     )}
                 </ScrollArea>
 
+                {!agrupado && (
                 <div className="px-6 py-4 border-t shrink-0 flex items-center justify-between gap-4 bg-background">
                     <p className="text-xs text-muted-foreground">
                         {filtered.length} documento{filtered.length !== 1 ? 's' : ''}
@@ -350,7 +355,6 @@ export function SeleccionarDocumentoModal({
                         <Button variant="outline" size="sm" onClick={() => onOpenChange(false)}>
                             Cancelar
                         </Button>
-{!agrupado && (
                         <Button
                             size="sm"
                             onClick={handleConfirmar}
@@ -360,9 +364,9 @@ export function SeleccionarDocumentoModal({
                             Usar documento
                             <ArrowRight className="h-3.5 w-3.5" />
                         </Button>
-                        )}
                     </div>
                 </div>
+                )}
             </DialogContent>
         </Dialog>
     )

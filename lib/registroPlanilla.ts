@@ -346,3 +346,39 @@ export function fechaEnRango(f: string | null | undefined, hoy = new Date()) {
     const r = rangoFechaDeposito(hoy)
     return f && /^\d{4}-\d{2}-\d{2}$/.test(f) && f >= r.min && f <= r.max ? f : null
 }
+
+/**
+ * Motivo de un error del servidor, con los mismos textos que la app (`mapDioError`): solo la primera línea, y un
+ * texto propio cuando no hubo respuesta, el envío pesa demasiado, o el servidor no dijo por qué.
+ */
+export function motivoError(error: any, porDefecto: string): string {
+    const res = error?.response
+    if (!res) {
+        // Sin respuesta: no hubo conexión o se agotó el tiempo.
+        return error?.request || error?.code ? 'No se pudo conectar con el servidor. Revisa tu conexion.' : porDefecto
+    }
+    const data = res.data
+    const dicho = data && typeof data === 'object'
+        ? (data.message != null ? String(data.message) : (data.error && typeof data.error === 'object' && data.error.message != null ? String(data.error.message) : null))
+        : null
+    let texto: string
+    if (res.status === 401) texto = dicho ?? 'Sesion expirada. Inicia sesion nuevamente.'
+    else if (res.status === 413) texto = 'Los archivos pesan demasiado para el servidor. Quita alguno o toma la foto de nuevo.'
+    else if (res.status === 500) texto = dicho ?? 'Error interno del servidor. Intentalo mas tarde.'
+    else texto = dicho ?? porDefecto
+    return texto.split('\n')[0]
+}
+
+/** Total de documentos de la planilla en curso, como la app: cada documento (cliente + tipo + serie + número) se suma una vez. */
+export function totalDocumentosPlanilla(registros: { codigo_cliente?: string | null; nombre_cliente?: string | null; tipo_documento?: string | null; serie?: string | null; numero_doc?: string | null; importe: number | string }[]): number {
+    const vistos = new Set<string>()
+    let total = 0
+    for (const r of registros) {
+        const numero = (r.numero_doc ?? '').trim()
+        const doc = `${(r.codigo_cliente ?? r.nombre_cliente ?? '').trim()}|${(r.tipo_documento ?? '').trim()}|${(r.serie ?? '').trim().toUpperCase()}|${numero.replace(/^0+(?=\d)/, '')}`
+        if (numero && vistos.has(doc)) continue
+        vistos.add(doc)
+        total += Number(r.importe) || 0
+    }
+    return total
+}

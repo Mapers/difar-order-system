@@ -1,8 +1,9 @@
-import { useState, useCallback, useRef } from 'react'
+import { useState, useCallback, useRef, useEffect } from 'react'
 import apiClient from '@/app/api/client'
 import { cabeceraSesion } from '@/app/api/sesion'
 import { toast } from '@/app/hooks/useToast'
 import { prepararParaEnvio } from '@/lib/subida-archivos'
+import { motivoError } from '@/lib/registroPlanilla'
 import {
     AdminInfo,
     Catalogo,
@@ -13,7 +14,14 @@ import {
     ResumenDia, VendedorInfo
 } from "@/app/types/planilla-types";
 
-export function usePlanillaCobranza() {
+/**
+ * Planilla que el vendedor está llenando: como en la app, sigue abierta aunque vaya a otro módulo y vuelva
+ * (se pierde al recargar la página, igual que al cerrar la app).
+ */
+let EN_CURSO: { clave: string; planilla: PlanillaCabecera; detalle: PlanillaDetalle[] } | null = null
+
+export function usePlanillaCobranza(opciones: { recordar?: string | null } = {}) {
+    const recordar = opciones.recordar ?? null
     const [tiposComprobante, setTiposComprobante] = useState<Catalogo[]>([])
     const [bancos,           setBancos]           = useState<CatalogosBanco[]>([])
     const [loadingCatalogos, setLoadingCatalogos] = useState(false)
@@ -21,6 +29,20 @@ export function usePlanillaCobranza() {
     const [planillaActiva, setPlanillaActiva] = useState<PlanillaCabecera | null>(null)
     const [detalle,        setDetalle]        = useState<PlanillaDetalle[]>([])
     const [loadingDetalle, setLoadingDetalle] = useState(false)
+
+    const restaurado = useRef(false)
+    useEffect(() => {
+        if (!recordar || restaurado.current) return
+        restaurado.current = true
+        if (EN_CURSO && EN_CURSO.clave === recordar) {
+            setPlanillaActiva(EN_CURSO.planilla)
+            setDetalle(EN_CURSO.detalle)
+        } else EN_CURSO = null
+    }, [recordar])
+    useEffect(() => {
+        if (!recordar || !restaurado.current) return
+        EN_CURSO = planillaActiva && planillaActiva.estado === 'borrador' ? { clave: recordar, planilla: planillaActiva, detalle } : null
+    }, [recordar, planillaActiva, detalle])
 
     const [misPlanillas,        setMisPlanillas]        = useState<PlanillaCabecera[]>([])
     const [loadingMisPlanillas, setLoadingMisPlanillas] = useState(false)
@@ -171,7 +193,8 @@ export function usePlanillaCobranza() {
                 // Sin el registro en la respuesta: se vuelve a leer la planilla.
                 const det = await recargarDetalle(id_planilla)
                 if (!det) {
-                    // Se guardó, pero no se pudo releer: avisar para no volver a agregarlo.
+                    // Se guardó, pero no se pudo releer. Quien llama en silencio lo trata como la app (guardado sin detalle).
+                    if (opciones.silencioso) return { ...registro, sin_releer: true }
                     toast({ title: 'Registro agregado', description: 'No se pudo actualizar la lista. Recarga la planilla antes de agregar otro.', variant: 'warning' })
                     return { ...registro }
                 }
@@ -187,7 +210,7 @@ export function usePlanillaCobranza() {
             })
             return nuevo
         } catch (error: any) {
-            const motivo = String(error?.response?.data?.message || 'No se pudo agregar el registro.').split('\n')[0]
+            const motivo = motivoError(error, 'No se pudo agregar el registro.')
             if (opciones.alError) opciones.alError(motivo)
             else toast({ title: 'Error', description: motivo, variant: 'destructive' })
             return null
@@ -220,7 +243,7 @@ export function usePlanillaCobranza() {
             if (!opciones.silencioso) toast({ title: 'Registro eliminado' })
             return true
         } catch (error: any) {
-            const motivo = String(error?.response?.data?.message || 'No se pudo eliminar el registro.').split('\n')[0]
+            const motivo = motivoError(error, 'No se pudo eliminar el registro.')
             toast(opciones.silencioso ? { description: motivo } : { title: 'Error', description: motivo, variant: 'destructive' })
             return false
         }
@@ -267,17 +290,11 @@ export function usePlanillaCobranza() {
             })
             const planilla = res.data?.data?.planilla
             setPlanillaActiva(planilla)
-            toast({
-                title: '✓ Planilla enviada',
-                description: `${planilla?.numero_planilla} enviada al administrador.`
-            })
+            // Como la app: un solo texto, sin título.
+            toast({ description: `Planilla ${planilla?.numero_planilla} enviada al administrador.` })
             return planilla
         } catch (error: any) {
-            toast({
-                title: 'Error',
-                description: error?.response?.data?.message || 'No se pudo enviar la planilla.',
-                variant: 'destructive'
-            })
+            toast({ description: motivoError(error, 'No se pudo enviar la planilla.') })
             return null
         }
     }, [])
