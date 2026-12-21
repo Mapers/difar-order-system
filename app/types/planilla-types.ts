@@ -98,9 +98,13 @@ export interface NuevoDetalle {
     numero_recibo?:    string
     importe_cobrado:   number
     cod_banco?:        string
+    /** Cuenta de DIFAR donde llegó el dinero, si la lectura del voucher la reconoció (igual que la app). */
+    cod_bco?:          string
     desc_banco?:       string
     fecha_deposito?:   string
     numero_operacion?: string
+    /** EFECTIVO (recibo de cobranza a mano) o YAPE / PLIN si el voucher es de una billetera (igual que la app). */
+    medio_cobro?:      string
     /** Importe del voucher: con él el servidor controla cuánto queda del depósito (igual que la app). */
     importe_deposito?: number
     /** Quién hizo el depósito (igual que la app). */

@@ -37,7 +37,17 @@ export interface DocumentoCliente {
     Provision:         number
     Amortizacion:      number
     saldo_pendiente:   number
+    /** Solo con `agrupado`: lo ya cobrado en planillas vigentes y lo que aún se puede cobrar. */
+    reservado?:        number
+    disponible?:       number | null
+    reservas?:         { id_planilla?: number | null; numero_planilla: string; estado: string; importe: number }[]
 }
+
+/** Lo que aún se puede cobrar del documento (saldo menos lo cobrado en planillas vigentes), como la app. */
+export const porCobrarDoc = (d: DocumentoCliente) => d.disponible != null ? Number(d.disponible) : Number(d.saldo_pendiente)
+export const yaCobradoDoc = (d: DocumentoCliente) => (d.reservas ?? []).reduce((s, r) => s + (Number(r.importe) || 0), 0)
+/** Sin nada por cobrar: ya está cubierto por registros de alguna planilla. */
+export const cubiertoDoc = (d: DocumentoCliente) => porCobrarDoc(d) <= 0.005
 
 const TIPO_NOTA_CREDITO = '07'
 
@@ -77,6 +87,13 @@ interface Props {
     soloVigentes?:   boolean
     // Un documento por línea con su saldo real (provisión menos amortizaciones y NC).
     consolidar?:     boolean
+    /**
+     * Como la app (planilla de cobranza): una fila por documento con lo ya cobrado en planillas vigentes; los ya
+     * cubiertos van al final y no se pueden elegir.
+     */
+    agrupado?:       boolean
+    /** N° de la planilla en curso: sus cobros se muestran como "esta planilla". */
+    planillaEnCurso?: string
     onSelect:        (doc: DocumentoCliente) => void
 }
 
@@ -94,6 +111,8 @@ export function SeleccionarDocumentoModal({
                                               codCliente, codVendedor,
                                               soloVigentes = false,
                                               consolidar = false,
+                                              agrupado = false,
+                                              planillaEnCurso,
                                               onSelect,
                                           }: Props) {
     const [docs,      setDocs]      = useState<DocumentoCliente[]>([])
@@ -117,6 +136,7 @@ export function SeleccionarDocumentoModal({
             const params = new URLSearchParams({ cod_clie: codCliente })
             if (codVendedor) params.append('cod_vend', codVendedor)
             if (soloVigentes) params.append('solo_vigentes', '1')
+            if (agrupado) params.append('agrupado', '1')
 
             const res = await apiClient.get(`/planilla-cobranza/documentos-cliente?${params}`)
 
@@ -130,15 +150,20 @@ export function SeleccionarDocumentoModal({
         }
     }
 
-    const filtered = docs.filter(d => {
-        const q = search.toLowerCase()
+    const filtrados = docs.filter(d => {
+        const q = search.trim().toLowerCase()
         return (
-            d.documento_completo.toLowerCase().includes(q) ||
+            (d.documento_completo ?? '').toLowerCase().includes(q) ||
+            `${d.SerieDoc ?? ''}-${d.NumeroDoc ?? ''}`.toLowerCase().includes(q) ||
             d.Abre_Doc?.toLowerCase().includes(q)         ||
             d.NumeroDoc?.toString().includes(q)                       ||
             d.SerieDoc?.includes(q)
         )
     })
+    // Los ya cubiertos (cobrados en alguna planilla) van al final y no se pueden elegir.
+    const filtered = agrupado
+        ? [...filtrados].sort((a, b) => (cubiertoDoc(a) ? 1 : 0) - (cubiertoDoc(b) ? 1 : 0))
+        : filtrados
 
     const handleConfirmar = () => {
         if (!selected) return
@@ -155,10 +180,12 @@ export function SeleccionarDocumentoModal({
                 <DialogHeader className="px-6 pt-6 pb-4 border-b shrink-0">
                     <DialogTitle className="flex items-center gap-2 text-lg">
                         <FileText className="h-5 w-5 text-sky-600" />
-                        Seleccionar Documento
+                        {agrupado ? 'Seleccionar documento' : 'Seleccionar Documento'}
                     </DialogTitle>
                     <DialogDescription>
-                        Documentos del kardex del cliente seleccionado.
+                        {agrupado
+                            ? 'Documentos del cliente con saldo pendiente (saldo neto: factura menos pagos).'
+                            : 'Documentos del kardex del cliente seleccionado.'}
                     </DialogDescription>
                 </DialogHeader>
 
@@ -203,14 +230,25 @@ export function SeleccionarDocumentoModal({
                         <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                             {filtered.map(doc => {
                                 const isSelected = selected?.IdKardexClientes === doc.IdKardexClientes
+                                const reservas = agrupado ? (doc.reservas ?? []) : []
+                                const cubierto = agrupado && cubiertoDoc(doc)
+                                const propia = reservas.some(r => r.numero_planilla === planillaEnCurso && r.estado === 'borrador')
+                                const cobradoEn = reservas
+                                    .map(r => r.numero_planilla === planillaEnCurso ? 'esta planilla' : `planilla ${r.numero_planilla} (${r.estado})`)
+                                    .join(', ')
+                                const simb = doc.Simb_Moneda || 'S/'
                                 return (
                                     <Card
                                         key={doc.IdKardexClientes}
-                                        onClick={() => setSelected(doc)}
-                                        className={`cursor-pointer transition-all hover:border-sky-400 hover:shadow-sm
-                                            ${isSelected
-                                            ? 'border-sky-600 ring-1 ring-sky-600 bg-sky-50'
-                                            : 'border-border bg-background'
+                                        data-guia={`documento-${doc.SerieDoc}-${doc.NumeroDoc}`}
+                                        aria-disabled={cubierto}
+                                        onClick={() => { if (!cubierto) setSelected(doc) }}
+                                        className={`transition-all
+                                            ${cubierto
+                                            ? 'cursor-not-allowed border-border bg-muted/50 opacity-70'
+                                            : `cursor-pointer hover:border-sky-400 hover:shadow-sm ${isSelected
+                                                ? 'border-sky-600 ring-1 ring-sky-600 bg-sky-50'
+                                                : 'border-border bg-background'}`
                                         }`}
                                     >
                                         <CardContent className="p-4 space-y-2">
@@ -231,15 +269,42 @@ export function SeleccionarDocumentoModal({
                                             <div className={`flex flex-wrap gap-3 text-xs ${isSelected ? 'text-slate-500' : 'text-muted-foreground'}`}>
                                                 <span className="flex items-center gap-1">
                                                     <Calendar className="h-3 w-3" />
-                                                    Emisión: {fmtFecha(doc.Fecha_Emision)}
+                                                    {agrupado ? 'Emisión' : 'Emisión:'} {fmtFecha(doc.Fecha_Emision)}
                                                 </span>
                                                 <span className="flex items-center gap-1">
                                                     <Calendar className="h-3 w-3" />
-                                                    Vcto: {fmtFecha(doc.Fecha_Vcto)}
+                                                    {agrupado ? '· Vcto' : 'Vcto:'} {fmtFecha(doc.Fecha_Vcto)}
                                                 </span>
                                             </div>
 
-                                            {consolidar && (
+                                            {agrupado && reservas.length > 0 && (
+                                                <p className={`text-xs font-semibold ${cubierto ? 'text-muted-foreground' : 'text-amber-700 dark:text-amber-400'}`}>
+                                                    {cubierto
+                                                        ? `Ya cobrado ${fmtMoney(yaCobradoDoc(doc))} en ${cobradoEn}.${propia ? ' Para volver a cobrarlo elimina ese registro.' : ''}`
+                                                        : `Ya cobrado ${fmtMoney(yaCobradoDoc(doc))} en ${cobradoEn} · por cobrar ${fmtMoney(porCobrarDoc(doc))}`}
+                                                </p>
+                                            )}
+
+                                            {/* Cubierto: se ve lo cobrado (no "0.00"). Cobrado en parte: lo que falta cobrar y lo ya cobrado. */}
+                                            {agrupado && (
+                                                <p className="text-xs">
+                                                    {cubierto && reservas.length > 0 ? (
+                                                        <>
+                                                            <span className="font-mono font-bold text-muted-foreground">{simb} {yaCobradoDoc(doc).toFixed(2)}</span>
+                                                            <span className="ml-1 text-[11px] text-muted-foreground">cobrado</span>
+                                                        </>
+                                                    ) : (
+                                                        <>
+                                                            <span className={`font-mono font-bold ${cubierto ? 'text-muted-foreground' : ''}`}>{simb} {porCobrarDoc(doc).toFixed(2)}</span>
+                                                            {reservas.length > 0 && (
+                                                                <span className="ml-1 text-[11px] text-muted-foreground">por cobrar · cobrado {yaCobradoDoc(doc).toFixed(2)}</span>
+                                                            )}
+                                                        </>
+                                                    )}
+                                                </p>
+                                            )}
+
+                                            {consolidar && !agrupado && (
                                                 <p className="text-xs">
                                                     <span className="text-muted-foreground">Saldo: </span>
                                                     <span className={`font-mono font-bold ${saldoColor(doc.saldo_pendiente)}`}>

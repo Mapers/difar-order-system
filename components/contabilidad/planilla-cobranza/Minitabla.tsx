@@ -58,8 +58,7 @@ export default function MiniTabla({
     if (registros.length === 0) {
         return (
             <p className="text-center text-muted-foreground text-sm py-8">
-                Aún no hay registros. Completa el formulario y presiona{' '}
-                <strong>Agregar registro</strong>.
+                Todavía no hay registros.
             </p>
         )
     }

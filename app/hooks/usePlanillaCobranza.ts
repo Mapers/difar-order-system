@@ -125,7 +125,8 @@ export function usePlanillaCobranza() {
         id_planilla: number,
         registro: NuevoDetalle,
         vouchers: File[] = [],
-        opciones: { silencioso?: boolean } = {}
+        // alError: el motivo se entrega a quien llama (el formulario lo muestra sin perder lo escrito) en vez del aviso.
+        opciones: { silencioso?: boolean; alError?: (motivo: string) => void } = {}
     ) => {
         setLoadingDetalle(true)
         try {
@@ -135,7 +136,8 @@ export function usePlanillaCobranza() {
             try {
                 vouchers = await prepararParaEnvio(vouchers)
             } catch (e: any) {
-                toast({ title: 'Archivos muy pesados', description: e?.message, variant: 'destructive' })
+                if (opciones.alError) opciones.alError(e?.message || 'No se pudo agregar el registro.')
+                else toast({ title: 'Archivos muy pesados', description: e?.message, variant: 'destructive' })
                 return null
             }
 
@@ -185,11 +187,9 @@ export function usePlanillaCobranza() {
             })
             return nuevo
         } catch (error: any) {
-            toast({
-                title: 'Error',
-                description: error?.response?.data?.message || 'No se pudo agregar el registro.',
-                variant: 'destructive'
-            })
+            const motivo = String(error?.response?.data?.message || 'No se pudo agregar el registro.').split('\n')[0]
+            if (opciones.alError) opciones.alError(motivo)
+            else toast({ title: 'Error', description: motivo, variant: 'destructive' })
             return null
         } finally {
             setLoadingDetalle(false)
@@ -212,17 +212,17 @@ export function usePlanillaCobranza() {
         }
     }, [])
 
-    const eliminarDetalle = useCallback(async (id_planilla: number, id_detalle: number) => {
+    /** Devuelve true si se eliminó. `silencioso`: el aviso lo da quien llama (dice si el voucher se descartó). */
+    const eliminarDetalle = useCallback(async (id_planilla: number, id_detalle: number, opciones: { silencioso?: boolean } = {}) => {
         try {
             await apiClient.delete(`/planilla-cobranza/${id_planilla}/detalle/${id_detalle}`)
             setDetalle(prev => prev.filter(d => d.id_detalle !== id_detalle))
-            toast({ title: 'Registro eliminado' })
+            if (!opciones.silencioso) toast({ title: 'Registro eliminado' })
+            return true
         } catch (error: any) {
-            toast({
-                title: 'Error',
-                description: error?.response?.data?.message || 'No se pudo eliminar el registro.',
-                variant: 'destructive'
-            })
+            const motivo = String(error?.response?.data?.message || 'No se pudo eliminar el registro.').split('\n')[0]
+            toast(opciones.silencioso ? { description: motivo } : { title: 'Error', description: motivo, variant: 'destructive' })
+            return false
         }
     }, [])
 
@@ -258,7 +258,7 @@ export function usePlanillaCobranza() {
         id_planilla: number,
         vendedor: VendedorInfo,
         /** Lo que decidió el vendedor con los sobrantes (excedentes no aplicables y observación para Contabilidad). */
-        decision?: { excedentes_no_aplicables: number[]; observacion_contabilidad: string } | null
+        decision?: { excedentes_no_aplicables: number[]; observacion_contabilidad?: string } | null
     ) => {
         try {
             const res = await apiClient.put(`/planilla-cobranza/${id_planilla}/enviar`, {
