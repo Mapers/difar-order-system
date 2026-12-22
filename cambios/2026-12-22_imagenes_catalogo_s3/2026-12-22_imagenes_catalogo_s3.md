@@ -15,12 +15,15 @@ bucket `difar-media` de AWS, para que el catálogo de clientes (cliente.difar.cl
   de *Lista de precios por lote*.
 
 ## De qué depende
-- Backend, rama `feature/imagenes-catalogo-s3`: guarda en S3 cuando el servidor tiene `IMAGENES_S3_BUCKET` y las
-  llaves; si no, sigue guardando en disco como antes. Además devuelve `imagen_url` en el catálogo de clientes.
-- Sin ese backend la sección igual funciona, pero la foto queda en el disco del servidor.
+- Backend (`main`, 22/12/2026): con `IMAGENES_S3_BUCKET` y la llave en su `.env`, guarda la foto en
+  `difar-media/catalogo/<codigo>.<ext>` y devuelve `imagen_url` en el catálogo de clientes. Sin esas variables
+  seguiría guardando en disco.
+- AWS: bucket `difar-media` (Oregón, `us-west-2`) con lectura pública solo de `catalogo/*`. Detalle en el
+  documento del mismo nombre en el repositorio del backend.
+- Las fotos que ya estaban en el disco del backend se siguen viendo en la intranet; pasan a S3 cuando se vuelven a subir.
 
 ## Pruebas
 - Navegador (Playwright, backend simulado): 23 verificaciones OK — listado, contadores, filtros, búsqueda,
   subir, error del servidor, archivo no permitido, quitar, paginación, URL de S3 y URL antigua de disco.
-- `tsc`: sin errores nuevos. `next build`: OK.
-- No probado contra el backend real ni contra S3 real.
+- `tsc`: sin errores nuevos. `next build`: OK. Pruebas unitarias: 57 OK.
+- No probado: la subida completa desde la web desplegada contra el backend real.
