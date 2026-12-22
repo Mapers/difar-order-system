@@ -2,7 +2,7 @@
 
 ## Qué se pidió
 Un mantenedor de fotos de productos dentro de **Configuraciones**, que guarde en la carpeta `catalogo/` del
-bucket `difar-imagenes` de AWS, para que el catálogo de clientes (cliente.difar.click y la app) muestre fotos.
+bucket `difar-media` de AWS, para que el catálogo de clientes (cliente.difar.click y la app) muestre fotos.
 
 ## Qué cambia en la web
 - Nueva sección **Configuraciones → Imágenes Catálogo** (`components/configuraciones/ImagenesCatalogoSection.tsx`):

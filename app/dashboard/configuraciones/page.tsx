@@ -245,7 +245,7 @@ export default function ConfiguracionesPage() {
                                                             : activeSection === "whatsapp"
                                                                 ? "Registra los números de WhatsApp que recibirán notificaciones de ventas."
                                                             : activeSection === "imagenes_catalogo"
-                                                                ? "Sube la foto de cada producto. Se guarda en la carpeta catalogo del bucket difar-imagenes y se ve en el catálogo de clientes."
+                                                                ? "Sube la foto de cada producto. Se guarda en la carpeta catalogo del bucket difar-media y se ve en el catálogo de clientes."
                                                             : activeSection === "accesos_app_clientes"
                                                                 ? "Clientes que pidieron entrar a la app. Compara sus datos con la ficha del maestro antes de aprobar."
                                                             : activeSection === "cliente_referencias"
