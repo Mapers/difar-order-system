@@ -10,7 +10,7 @@ import {
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { ImageOff, Loader2, Trash2, Upload } from "lucide-react";
-import { publicApi } from "@/app/api/client";
+import { urlArchivo } from "@/lib/urlArchivo";
 import { PriceService } from "@/app/services/price/PriceService";
 import { toast } from "@/app/hooks/useToast";
 
@@ -52,7 +52,7 @@ export function ArticuloImagenModal({
         }
     }, [open]);
 
-    const urlImagen = ruta ? `${publicApi}${ruta}` : null;
+    const urlImagen = urlArchivo(ruta);
     const ocupado = subiendo || borrando;
 
     const elegirArchivo = () => inputRef.current?.click();

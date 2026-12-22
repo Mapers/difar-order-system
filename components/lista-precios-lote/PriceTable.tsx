@@ -3,7 +3,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Button } from "@/components/ui/button";
 import { Eye, DollarSign, History, ImageIcon } from "lucide-react";
-import { publicApi } from "@/app/api/client";
+import { urlArchivo } from "@/lib/urlArchivo";
 import {PriceMethodsService} from "@/app/dashboard/lista-precios-lote/services/priceMethodsService";
 import { VentasSparkline } from "@/components/lista-precios-lote/VentasSparkline";
 
@@ -16,7 +16,7 @@ const Miniatura = ({ item, ruta, className = "", onOpenImagen }: any) => (
     >
         {ruta
             ? <img
-                src={`${publicApi}${ruta}`}
+                src={urlArchivo(ruta) ?? undefined}
                 alt={item.prod_descripcion || item.prod_codigo}
                 loading="lazy"
                 className="h-full w-full object-cover"

@@ -3,7 +3,7 @@
 import { useState, useCallback } from "react"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
-import {FileText, Plus, Truck, Settings, CreditCard, Target, FlaskConical, Hash, Landmark, MessageCircle, Pill, Calculator, Images, Smartphone} from "lucide-react" // Se agregó Pill
+import {FileText, Plus, Truck, Settings, CreditCard, Target, FlaskConical, Hash, Landmark, MessageCircle, Pill, Calculator, Images, Smartphone, Image as ImageIcon} from "lucide-react" // Se agregó Pill
 import AppConfigSection from "@/components/configuraciones/AppConfigSection";
 import SequentialSection from "@/components/configuraciones/SequentialSection";
 import ClientConditionsSection from "@/components/configuraciones/ClientConditionsSection";
@@ -15,6 +15,7 @@ import WhatsappSection from "@/components/configuraciones/WhatsappSection";
 import SustitutosSection from "@/components/configuraciones/SustitutosSection";
 import CostosSection from "@/components/configuraciones/CostosSection";
 import AccesosAppClientesSection from "@/components/configuraciones/AccesosAppClientesSection";
+import ImagenesCatalogoSection from "@/components/configuraciones/ImagenesCatalogoSection";
 
 const sections = [
     {
@@ -74,6 +75,13 @@ const sections = [
         color: "indigo"
     },
     {
+        id: "imagenes_catalogo",
+        title: "Imágenes Catálogo",
+        description: "Foto de cada producto para el catálogo de clientes",
+        icon: ImageIcon,
+        color: "violet"
+    },
+    {
         id: "configuraciones",
         title: "Ajustes del Sistema",
         description: "Variables y llaves de configuración global",
@@ -122,6 +130,7 @@ const iconColorMap: Record<string, string> = {
     lineas_credito: "text-amber-600",
     accesos_app_clientes: "text-emerald-600",
     cliente_referencias: "text-rose-600",
+    imagenes_catalogo: "text-violet-600",
     whatsapp: "text-green-600",
 }
 
@@ -137,6 +146,7 @@ const activeBgMap: Record<string, string> = {
     lineas_credito: "bg-amber-50 border-amber-500 text-amber-700",
     accesos_app_clientes: "bg-emerald-50 border-emerald-500 text-emerald-700",
     cliente_referencias: "bg-rose-50 border-rose-500 text-rose-700",
+    imagenes_catalogo: "bg-violet-50 border-violet-500 text-violet-700",
     whatsapp: "bg-green-50 border-green-500 text-green-700",
 }
 
@@ -152,6 +162,7 @@ const activeIconBg: Record<string, string> = {
     lineas_credito: "bg-amber-100 text-amber-600",
     accesos_app_clientes: "bg-emerald-100 text-emerald-600",
     cliente_referencias: "bg-rose-100 text-rose-600",
+    imagenes_catalogo: "bg-violet-100 text-violet-600",
     whatsapp: "bg-green-100 text-green-600",
 }
 
@@ -233,6 +244,8 @@ export default function ConfiguracionesPage() {
                                                                 ? "Carga el costo unitario por periodo. El reporte de ventas lo usa en vez del costo del kardex."
                                                             : activeSection === "whatsapp"
                                                                 ? "Registra los números de WhatsApp que recibirán notificaciones de ventas."
+                                                            : activeSection === "imagenes_catalogo"
+                                                                ? "Sube la foto de cada producto. Se guarda en la carpeta catalogo del bucket difar-imagenes y se ve en el catálogo de clientes."
                                                             : activeSection === "accesos_app_clientes"
                                                                 ? "Clientes que pidieron entrar a la app. Compara sus datos con la ficha del maestro antes de aprobar."
                                                             : activeSection === "cliente_referencias"
@@ -240,7 +253,7 @@ export default function ConfiguracionesPage() {
                                                                 : `Configura la numeración para ${activeSection === "secuenciales" ? "facturas y boletas" : "guías de remisión"}`}
                                 </CardDescription>
                             </div>
-                            {activeSection !== 'lineas_credito' && activeSection !== 'cliente_referencias' && activeSection !== 'accesos_app_clientes' && openModalFn !== null && (
+                            {activeSection !== 'lineas_credito' && activeSection !== 'cliente_referencias' && activeSection !== 'accesos_app_clientes' && activeSection !== 'imagenes_catalogo' && openModalFn !== null && (
                               <Button
                                 onClick={() => openModalFn()}
                                 className="flex items-center gap-2 w-full sm:w-auto"
@@ -259,6 +272,8 @@ export default function ConfiguracionesPage() {
                                 <CreditLineSection onOpenModalChange={handleSetOpenModalFn} />
                             ) : activeSection === 'accesos_app_clientes' ? (
                                 <AccesosAppClientesSection onOpenModalChange={handleSetOpenModalFn} />
+                            ) : activeSection === 'imagenes_catalogo' ? (
+                                <ImagenesCatalogoSection onOpenModalChange={handleSetOpenModalFn} />
                             ) : activeSection === 'cliente_referencias' ? (
                                 <ClienteReferenciaSection onOpenModalChange={handleSetOpenModalFn} />
                             ) : activeSection === "metas" ? (
