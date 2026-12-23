@@ -28,9 +28,11 @@ export interface FilaPreview {
     mes: string | null; anio: string | null; moneda: string | null
     tc_uso: number | null; total: number | null; tasa: number | null; icbper: number | null
     motivo_rechazo: string | null; aviso: string | null
+    /** true si el comprobante ya está en el Registro de Compras (se omitirá al importar). */
+    ya_registrado?: boolean
     [k: string]: unknown
 }
-export interface Contadores { ok: number; avisos: number; rechazos: number; total: number }
+export interface Contadores { ok: number; avisos: number; rechazos: number; total: number; ya_registrados?: number }
 export interface Preview { sesion: string; filas: FilaPreview[]; contadores: Contadores; origen?: 'txt' | 'xlsx' }
 
 export interface ProveedorOpcion { Codigo: string; RUC: string; Nombre: string; Proveedor: string }

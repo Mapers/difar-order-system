@@ -24,7 +24,7 @@ const TIPO: Record<string, string> = { '01': 'FAC', '03': 'BOL', '07': 'NC', '08
 const nivelDe = (f: FilaPreview): 'rechazo' | 'aviso' | 'ok' => (f.motivo_rechazo ? 'rechazo' : f.aviso ? 'aviso' : 'ok')
 // Un aviso de "ya registrado" significa que el motor lo SALTA al grabar (NOT EXISTS): no se graba.
 // Los demás avisos sí se graban. Solo este tipo lleva el badge "No se grabará".
-const seOmite = (f: FilaPreview): boolean => /ya registrad/i.test(f.aviso ?? '')
+const seOmite = (f: FilaPreview): boolean => f.ya_registrado === true || /ya registrad/i.test(f.aviso ?? '')
 
 type EditState = { fila: FilaPreview; campos: Record<string, string> } | null
 
@@ -43,6 +43,8 @@ export default function ImportarComprasSirePage() {
     // Histórico de cargas + modo "solo visualizar"
     const [archivoInfo, setArchivoInfo] = useState<{ nombre: string; origen: 'txt' | 'xlsx' | 'xls'; mime: string; b64: string } | null>(null)
     const [soloVista, setSoloVista] = useState(false)
+    // Aviso "este archivo ya se subió": carga previa del histórico que coincide con el archivo actual (B)
+    const [archivoPrevio, setArchivoPrevio] = useState<HistItem | null>(null)
     const [histOpen, setHistOpen] = useState(false)
     const [histItems, setHistItems] = useState<HistItem[]>([])
     const [histCargando, setHistCargando] = useState(false)
@@ -89,7 +91,7 @@ export default function ImportarComprasSirePage() {
 
     const tomarArchivo = async (f: File | undefined) => {
         if (!f) return
-        setError(null)
+        setError(null); setArchivoPrevio(null)
         if (!/\.(txt|xlsx|xls)$/i.test(f.name)) { setError('Sube el .txt de SUNAT o el .xlsx editado.'); return }
         setCargando('Leyendo el archivo…')
         try {
@@ -99,6 +101,10 @@ export default function ImportarComprasSirePage() {
             setSoloVista(false)
             setArchivoInfo(b64 ? { nombre: f.name.slice(0, 255), origen, mime: f.type || '', b64 } : null)
             setPreview(p); setFiltro((p.contadores.rechazos ?? 0) > 0 ? 'rechazo' : 'todos')
+            // (B) ¿este mismo archivo (nombre + tamaño) ya se importó antes? -> aviso con fecha/usuario
+            SireComprasService.listarHistorial()
+                .then(hist => setArchivoPrevio(hist.find(h => h.nombre_archivo === f.name && Number(h.archivo_bytes) === f.size) ?? null))
+                .catch(() => { /* el aviso del histórico es opcional */ })
         } catch (e) { setError(await textoError(e, 'No se pudo leer o cargar el archivo.')) }
         finally { setCargando(null) }
     }
@@ -254,6 +260,27 @@ export default function ImportarComprasSirePage() {
                         <Tarjeta tono="amber" label="Con aviso" valor={c?.avisos ?? 0} />
                         <Tarjeta tono="rose" label="Con rechazo" valor={c?.rechazos ?? 0} />
                     </div>
+
+                    {/* Aviso: este archivo ya se subió (comprobantes ya en el Registro de Compras y/o archivo idéntico en el histórico) */}
+                    {((c?.ya_registrados ?? 0) > 0 || archivoPrevio) && (
+                        <div className="flex items-start gap-2.5 rounded-xl border border-amber-300 bg-amber-50 px-3.5 py-2.5 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200">
+                            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+                            <div className="flex-1 space-y-0.5">
+                                {(c?.ya_registrados ?? 0) > 0 && (
+                                    <p className="font-semibold">
+                                        {(c?.ya_registrados ?? 0) >= (c?.total ?? 0)
+                                            ? `Este archivo ya se subió: sus ${c?.ya_registrados} comprobantes ya están en el Registro de Compras.`
+                                            : `${c?.ya_registrados} de ${c?.total} comprobantes ya están en el Registro de Compras y se omitirán al importar.`}
+                                    </p>
+                                )}
+                                {archivoPrevio && (
+                                    <p className={(c?.ya_registrados ?? 0) > 0 ? 'text-[13px] opacity-90' : 'font-semibold'}>
+                                        Este archivo ya se subió{archivoPrevio.fecha_crea ? ` el ${fechaHora(archivoPrevio.fecha_crea)}` : ''}{archivoPrevio.usuario_crea ? ` por ${archivoPrevio.usuario_crea}` : ''}.
+                                    </p>
+                                )}
+                            </div>
+                        </div>
+                    )}
 
                     {/* Barra: cuenta contable + filtros + búsqueda */}
                     <div className="flex flex-wrap items-center gap-3 rounded-2xl border bg-card p-3 shadow-sm">
