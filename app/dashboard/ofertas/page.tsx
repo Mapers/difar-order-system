@@ -19,6 +19,7 @@ import {
 } from "@/components/ui/alert-dialog"
 import apiClient from "@/app/api/client"
 import { toast } from "@/app/hooks/useToast"
+import PortadaSection from "@/components/ofertas/PortadaSection"
 
 /**
  * Ofertas para la web de clientes (cliente.difar.click). Se crean en borrador; al publicarlas las ve el cliente
@@ -308,6 +309,8 @@ export default function OfertasPage() {
                 </div>
                 <Button onClick={abrirNueva}><Plus className="mr-2 h-4 w-4" />Nueva oferta</Button>
             </div>
+
+            <PortadaSection />
 
             <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                 <div className="flex flex-wrap gap-2">
