@@ -1,6 +1,6 @@
 'use client'
 
-import { BarChart3, CalendarClock, Calculator, ClipboardList, Coins, FileSearch, PackageSearch, ShoppingCart, Target, Wallet } from 'lucide-react'
+import { ArrowLeftRight, BarChart3, BookOpen, CalendarClock, Calculator, ClipboardList, Coins, FileSearch, Landmark, PackageSearch, Receipt, ShoppingCart, Target, Wallet } from 'lucide-react'
 import { useAuth } from '@/context/authContext'
 import { AvatarIvan } from './AvatarIvan'
 
@@ -18,6 +18,10 @@ const SUGERENCIAS = [
     { menus: ['/dashboard/reportes/saldos-cliente', '/dashboard/reportes/saldos-vencidos'], icono: Coins, titulo: 'Saldos por cobrar', texto: '¿Qué clientes tienen saldo por cobrar vencido?' },
     { menus: ['/dashboard/comprobantes', '/dashboard/mis-pedidos'], icono: FileSearch, titulo: 'Comprobantes', texto: 'Muéstrame los comprobantes emitidos esta semana' },
     { menus: ['/dashboard/reportes/item-kardex'], icono: PackageSearch, titulo: 'Kardex de producto', texto: 'Quiero ver el kardex de un producto' },
+    { menus: ['/dashboard/contabilidad/libro-mayor'], icono: BookOpen, titulo: 'Libro Mayor', texto: 'Muéstrame el libro mayor de este año' },
+    { menus: ['/dashboard/contabilidad/estados-financieros'], icono: Landmark, titulo: 'Estados financieros', texto: 'Quiero ver el balance general de este mes' },
+    { menus: ['/dashboard/contabilidad/informes-registro-ventas'], icono: Receipt, titulo: 'Informe de ventas', texto: 'Dame el informe de registro de ventas en soles de este mes' },
+    { menus: ['/dashboard/contabilidad/tipo-cambio'], icono: ArrowLeftRight, titulo: 'Tipo de cambio', texto: '¿Qué tipo de cambio hay para hoy?' },
 ]
 
 export function BienvenidaIvan({ enviar, amplio }: { enviar: (texto: string) => void; amplio?: boolean }) {
@@ -34,7 +38,7 @@ export function BienvenidaIvan({ enviar, amplio }: { enviar: (texto: string) => 
                 {capitalizado ? `Hola, ${capitalizado}` : 'Hola'} 👋
             </h2>
             <p className="mt-1 max-w-xs text-sm text-muted-foreground">
-                Soy IVAN. Pregúntame por clientes, ventas, cobranzas o productos y te respondo con los datos del sistema.
+                Soy IVAN. Pregúntame por clientes, ventas, cobranzas, contabilidad o productos y te respondo con los datos del sistema.
             </p>
             {sugerencias.length > 0 && (
                 <div className={`mt-5 grid w-full gap-2 ${amplio ? 'max-w-xl sm:grid-cols-2' : 'grid-cols-1'}`}>
