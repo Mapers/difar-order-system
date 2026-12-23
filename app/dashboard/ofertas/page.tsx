@@ -20,6 +20,7 @@ import {
 import apiClient from "@/app/api/client"
 import { toast } from "@/app/hooks/useToast"
 import PortadaSection from "@/components/ofertas/PortadaSection"
+import EnConstruccion, { esEnConstruccion } from "@/components/EnConstruccion"
 
 /**
  * Ofertas para la web de clientes (cliente.difar.click). Se crean en borrador; al publicarlas las ve el cliente
@@ -159,6 +160,7 @@ function faltaEnOferta(f: Formulario): string | null {
 export default function OfertasPage() {
     const [ofertas, setOfertas] = useState<OfertaFila[]>([])
     const [cargando, setCargando] = useState(true)
+    const [enConstruccion, setEnConstruccion] = useState(false)
     const [filtro, setFiltro] = useState<Estado | "todas">("todas")
     const [busqueda, setBusqueda] = useState("")
     const [zonas, setZonas] = useState<{ id: number; nombre: string }[]>([])
@@ -177,6 +179,7 @@ export default function OfertasPage() {
             const res = await apiClient.get("/ofertas")
             setOfertas(res.data?.data ?? [])
         } catch (e) {
+            if (esEnConstruccion(e)) { setEnConstruccion(true); return }
             toast({ title: "Error", description: mensajeDe(e, "No se pudieron cargar las ofertas."), variant: "destructive" })
         } finally {
             setCargando(false)
@@ -298,6 +301,15 @@ export default function OfertasPage() {
         } finally {
             setProcesando(false)
         }
+    }
+
+    if (enConstruccion) {
+        return (
+            <div className="grid grid-cols-1 gap-6">
+                <h1 className="text-3xl font-bold tracking-tight text-foreground">Ofertas</h1>
+                <EnConstruccion detalle="Las ofertas para la web de clientes se habilitarán próximamente." />
+            </div>
+        )
     }
 
     return (
