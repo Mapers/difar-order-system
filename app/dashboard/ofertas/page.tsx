@@ -552,7 +552,7 @@ function FormularioOferta({ form, setForm, imagen, setImagen, zonas, condiciones
                         </div>
                         <div className="min-w-0 flex-1 space-y-2">
                             <p className="text-sm font-medium">Imagen del anuncio (opcional)</p>
-                            <p className="text-xs text-muted-foreground">JPG, PNG o WEBP hasta 3 MB. Sin imagen se muestra un banner con el tipo de oferta.</p>
+                            <p className="text-xs text-muted-foreground">JPG, PNG o WEBP hasta 3 MB. Medida recomendada 1600 × 450 px: es el banner de la portada del Inicio. Sin imagen se arma un banner con el tipo de oferta y la foto del producto.</p>
                             <div className="flex flex-wrap gap-2">
                                 <input ref={archivo} type="file" accept="image/jpeg,image/png,image/webp" className="hidden" onChange={(e) => { elegirImagen(e.target.files?.[0]); e.target.value = "" }} />
                                 <Button type="button" size="sm" variant="outline" onClick={() => archivo.current?.click()}><ImagePlus className="mr-1.5 h-3.5 w-3.5" />{imagenActual ? "Cambiar" : "Elegir imagen"}</Button>
