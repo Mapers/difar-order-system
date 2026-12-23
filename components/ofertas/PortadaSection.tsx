@@ -179,7 +179,7 @@ export default function PortadaSection() {
                 <p className="mt-4 rounded-lg bg-amber-500/10 px-3 py-2 text-sm text-amber-700 dark:text-amber-400">{falta}</p>
             ) : cargando && imagenes.length === 0 ? (
                 <div className="mt-4 grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-                    {[0, 1].map((n) => <Skeleton key={n} className="aspect-[16/5] rounded-lg" />)}
+                    {[0, 1].map((n) => <Skeleton key={n} className="aspect-[32/9] rounded-lg" />)}
                 </div>
             ) : imagenes.length === 0 ? (
                 <p className="mt-4 rounded-lg border border-dashed px-3 py-6 text-center text-sm text-muted-foreground">
@@ -192,7 +192,7 @@ export default function PortadaSection() {
                         const pos = activas.findIndex((a) => a.id === i.id)
                         return (
                             <div key={i.id} className={`overflow-hidden rounded-lg border ${activa ? "" : "opacity-60"}`}>
-                                <div className="relative aspect-[16/5] bg-muted">
+                                <div className="relative aspect-[32/9] bg-muted">
                                     {/* eslint-disable-next-line @next/next/no-img-element */}
                                     <img src={i.imagen_url} alt={i.titulo} className="h-full w-full object-cover" />
                                     {activa && <span className="absolute left-2 top-2 rounded-full bg-black/60 px-2 py-0.5 text-xs font-semibold text-white">{pos + 1}</span>}
@@ -242,7 +242,7 @@ export default function PortadaSection() {
 
                             <div className="grid gap-1.5">
                                 <Label className="flex items-center gap-1.5"><Monitor className="h-4 w-4" />Imagen para computadora</Label>
-                                <SelectorImagen previa={form.previaImagen} proporcion="aspect-[16/5]" texto="1920 × 600 px · deja lo importante en el centro" onElegir={(f) => elegir("imagen", f)} />
+                                <SelectorImagen previa={form.previaImagen} proporcion="aspect-[32/9]" texto="1600 × 450 px · deja lo importante en el centro" onElegir={(f) => elegir("imagen", f)} />
                             </div>
 
                             <div className="grid gap-1.5">
