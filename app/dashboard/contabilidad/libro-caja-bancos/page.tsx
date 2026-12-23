@@ -15,11 +15,12 @@ import {
 import {
     Loader2, Save, Plus, Trash2, FolderOpen, Lock, AlertCircle, X, RefreshCw,
     BookOpen, Wallet, ChevronLeft, ChevronRight, Search, Receipt, CalendarDays,
-    ListOrdered, ArrowUpRight, ArrowDownRight, Scale, Inbox, type LucideIcon,
+    ListOrdered, ArrowUpRight, ArrowDownRight, Scale, Inbox, Globe, type LucideIcon,
 } from "lucide-react"
 import { useLibroCaja, FilaEdicion } from "./useLibroCaja"
 import { PersonaPicker } from "./PersonaPicker"
 import { PlanillasCaja } from "./PlanillasCaja"
+import { CobrosWebCaja } from "./CobrosWebCaja"
 import { BannerBorrador, ConflictosBorrador, IndicadorBorrador } from "@/components/contabilidad/borrador/BannerBorrador"
 import { useNavegacionEnter } from "@/components/contabilidad/navegacion/useNavegacionEnter"
 import { AyudaTeclado } from "@/components/contabilidad/navegacion/AyudaTeclado"
@@ -67,11 +68,13 @@ export default function LibroCajaBancosPage() {
     const [confirmEliminarVoucher, setConfirmEliminarVoucher] = useState(false)
     const [confirmEliminarLineas, setConfirmEliminarLineas] = useState(false)
     const [pendientesPlanilla, setPendientesPlanilla] = useState<number | null>(null)
+    const [pendientesWeb, setPendientesWeb] = useState<number | null>(null)
     // ?tab=planillas (enlace "Ir a aceptar" de Planilla de Cobranza) abre la pestaña de planillas.
     // Se lee en el navegador y no con useSearchParams, que exige un Suspense en la página.
     const [tab, setTab] = useState("vouchers")
     useEffect(() => {
-        if (new URLSearchParams(window.location.search).get("tab") === "planillas") setTab("planillas")
+        const t = new URLSearchParams(window.location.search).get("tab")
+        if (t === "planillas" || t === "cobros-web") setTab(t)
     }, [])
 
     const cat = c.catalogos
@@ -126,6 +129,12 @@ export default function LibroCajaBancosPage() {
                         <Inbox className="h-4 w-4" /> Planillas de cobranza
                         {!!pendientesPlanilla && (
                             <span className="rounded-full bg-blue-600 px-1.5 text-[11px] text-white tabular-nums">{pendientesPlanilla}</span>
+                        )}
+                    </TabsTrigger>
+                    <TabsTrigger value="cobros-web" className="gap-1.5 px-4 py-2 font-semibold">
+                        <Globe className="h-4 w-4" /> Cobros web
+                        {!!pendientesWeb && (
+                            <span className="rounded-full bg-amber-500 px-1.5 text-[11px] text-white tabular-nums">{pendientesWeb}</span>
                         )}
                     </TabsTrigger>
                 </TabsList>
@@ -377,6 +386,10 @@ export default function LibroCajaBancosPage() {
 
                 <TabsContent value="planillas" forceMount className="mt-0 data-[state=inactive]:hidden">
                     <PlanillasCaja catalogos={cat} usuario={c.usuario} onPendientes={setPendientesPlanilla} />
+                </TabsContent>
+
+                <TabsContent value="cobros-web" forceMount className="mt-0 data-[state=inactive]:hidden">
+                    <CobrosWebCaja catalogos={cat} onPendientes={setPendientesWeb} />
                 </TabsContent>
             </Tabs>
 

@@ -236,6 +236,60 @@ export interface CajaPlanillaAceptarFila {
 }
 
 /** Cuenta de banco de la empresa (para elegir a qué cuenta fue el depósito). */
+// Cobros web: pedidos al contado de la web de clientes (backend docs/cliente_app/07_cobro_web.sql)
+export type CajaCobroWebEstado = 'POR_VERIFICAR' | 'VERIFICADO' | 'RECHAZADO' | 'COBRADO'
+
+export interface CajaCobroWebPendiente {
+    id_pago:          number
+    estado:           CajaCobroWebEstado
+    id_pedido:        number
+    nro_pedido:       number
+    codigo_grupo:     string | null
+    pedidos:          string | null
+    estado_pedido:    number | null
+    codigo_cliente:   string
+    nombre_cliente:   string | null
+    medio:            string
+    cod_bco:          string
+    cuenta_banco:     string | null
+    nro_cuenta:       string | null
+    id_cta_banco:     number | null
+    numero_operacion: string | null
+    fecha_operacion:  string | null
+    importe_pedido:   number | string
+    importe:          number | string | null
+    ruta_voucher:     string
+    motivo:           string | null
+    creado_en:        string
+    usuario_verifica: number | null
+    fecha_verifica:   string | null
+    documentos:       string | null
+    saldo_documentos: number | string | null
+}
+
+export interface CajaCobroWebHistorial {
+    id_pago:          number
+    estado:           CajaCobroWebEstado
+    nro_pedido:       number
+    codigo_cliente:   string
+    nombre_cliente:   string | null
+    medio:            string
+    cuenta_banco:     string | null
+    numero_operacion: string | null
+    fecha_operacion:  string | null
+    importe_pedido:   number | string
+    importe:          number | string | null
+    ruta_voucher:     string
+    motivo:           string | null
+    id_caja:          number | null
+    fecha_cobro:      string | null
+    id_amort_op:      number | null
+    aplicado:         string | null
+    anticipo:         number | string | null
+    fecha_resuelve:   string | null
+    usuario_resuelve: number | null
+}
+
 export interface CajaCtaBanco {
     Cod_Bco:           string
     NombreBanco:       string

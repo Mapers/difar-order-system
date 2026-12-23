@@ -11,6 +11,7 @@ import {
     AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
 } from "@/components/ui/alert-dialog"
 import apiClient from "@/app/api/client"
+import { Switch } from "@/components/ui/switch"
 import { toast } from "@/app/hooks/useToast"
 
 /**
@@ -127,6 +128,7 @@ export default function AccesosAppClientesSection({ onOpenModalChange }: { onOpe
 
     return (
         <div className="min-w-0 space-y-4">
+            <SwitchComisionWeb />
             <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                 <div className="flex flex-wrap gap-2">
                     {FILTROS.map((f) => (
@@ -260,6 +262,51 @@ export default function AccesosAppClientesSection({ onOpenModalChange }: { onOpe
                     </AlertDialogFooter>
                 </AlertDialogContent>
             </AlertDialog>
+        </div>
+    )
+}
+
+/**
+ * Switch "Comisión por pedidos web" (decisión DIFAR 22/12/2026: por ahora NO reciben comisión). Se guarda en
+ * cliente_web_config (backend SQL 07). Sin el SQL 07 instalado no se muestra.
+ */
+function SwitchComisionWeb() {
+    const [valor, setValor] = useState<boolean | null>(null)
+    const [guardando, setGuardando] = useState(false)
+
+    useEffect(() => {
+        apiClient.get("/cliente-app/admin/config")
+            .then((res) => {
+                const fila = (res.data?.data ?? []).find((f: { clave: string }) => f.clave === "comision_pedidos_web")
+                setValor(fila ? String(fila.valor) === "1" : null)
+            })
+            .catch(() => setValor(null))
+    }, [])
+
+    if (valor === null) return null
+
+    const cambiar = async (nuevo: boolean) => {
+        setGuardando(true)
+        try {
+            await apiClient.put("/cliente-app/admin/config/comision_pedidos_web", { valor: nuevo ? "1" : "0" })
+            setValor(nuevo)
+            toast({ description: nuevo ? "Los pedidos web generarán comisión al vendedor." : "Los pedidos web no generan comisión." })
+        } catch (e) {
+            toast({ title: "No se pudo guardar", description: mensajeDe(e, "Inténtalo de nuevo."), variant: "destructive" })
+        } finally {
+            setGuardando(false)
+        }
+    }
+
+    return (
+        <div className="flex items-center justify-between gap-4 rounded-lg border bg-muted/30 px-4 py-3">
+            <div className="min-w-0">
+                <p className="text-sm font-semibold">Comisión por pedidos web</p>
+                <p className="text-xs text-muted-foreground">
+                    Si está activo, los pedidos que el cliente hace en la web cuentan para la comisión de su vendedor.
+                </p>
+            </div>
+            <Switch checked={valor} disabled={guardando} onCheckedChange={cambiar} aria-label="Comisión por pedidos web" />
         </div>
     )
 }

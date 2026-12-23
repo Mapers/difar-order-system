@@ -16,6 +16,8 @@ import {
     CajaVoucherCuenta,
     CajaPlanillaHistorial,
     CajaPlanillaPendiente,
+    CajaCobroWebPendiente,
+    CajaCobroWebHistorial,
     CajaVoucher,
     CajaVoucherResumen,
     PersonaEmpresa,
@@ -154,6 +156,40 @@ export const CajaBancosService = {
 
     planillasRevertir: async (usuario: number | null, idDetalle: number) => {
         const res = await apiClient.post(`/contabilidad/caja/planillas/${idDetalle}/revertir`, { usuario })
+        return res.data?.data ?? null
+    },
+
+    // ─── Cobros web (pedidos al contado de la web de clientes) ───
+
+    cobrosWebPendientes: async (): Promise<CajaCobroWebPendiente[]> => {
+        const res = await apiClient.get('/contabilidad/caja/cobros-web/pendientes')
+        return res.data?.data?.data ?? []
+    },
+
+    cobrosWebHistorial: async (desde?: string, hasta?: string): Promise<CajaCobroWebHistorial[]> => {
+        const res = await apiClient.get('/contabilidad/caja/cobros-web/historial', {
+            params: { desde: desde || undefined, hasta: hasta || undefined },
+        })
+        return res.data?.data?.data ?? []
+    },
+
+    cobroWebVerificar: async (idPago: number, datos: { codBco: string; operacion: string; fecha: string; importe: number }) => {
+        const res = await apiClient.post(`/contabilidad/caja/cobros-web/${idPago}/verificar`, datos)
+        return res.data?.data ?? null
+    },
+
+    cobroWebRechazar: async (idPago: number, motivo: string) => {
+        const res = await apiClient.post(`/contabilidad/caja/cobros-web/${idPago}/rechazar`, { motivo })
+        return res.data?.data ?? null
+    },
+
+    cobroWebAceptar: async (idPago: number, idCaja: number, fecha: string) => {
+        const res = await apiClient.post(`/contabilidad/caja/cobros-web/${idPago}/aceptar`, { idCaja, fecha })
+        return res.data?.data ?? null
+    },
+
+    cobroWebRevertir: async (idPago: number) => {
+        const res = await apiClient.post(`/contabilidad/caja/cobros-web/${idPago}/revertir`, {})
         return res.data?.data ?? null
     },
 }
