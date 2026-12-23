@@ -123,7 +123,8 @@ const ProductName = ({ item }: { item: PedidoDet }) => (
     <div className="flex items-center gap-1.5 flex-wrap">
         {(item.is_editado === 'S' && Number(item.precioPedido) > 0) &&
           <Pen className="h-4 w-4 text-blue-600 shrink-0" />}
-        {(item.is_editado === 'S' && Number(item.precioPedido) === 0) &&
+        {/* Precio 0 = regalo: del vendedor (editado) o de una oferta de la web (ver [OFERTA] en las notas). */}
+        {Number(item.precioPedido) === 0 &&
           <Gift className="h-4 w-4 text-pink-600 shrink-0" />}
         {item.is_autorizado === 'S' &&
           <ArrowBigDownDash className="h-5 w-5 text-orange-600 shrink-0" />}
@@ -649,6 +650,9 @@ export default function OrderDetailView({
                                                     <p className="text-[10px] uppercase tracking-wide text-muted-foreground">P. Unit.</p>
                                                     <p className="font-semibold text-sm text-foreground">
                                                         {currency} {Number(item.precioPedido).toFixed(2)}
+                                                        {Number(item.precioPedido) === 0 && (
+                                                            <span className="ml-1.5 rounded bg-pink-100 px-1.5 py-0.5 text-[10px] font-semibold uppercase text-pink-700 dark:bg-pink-950 dark:text-pink-300">Regalo</span>
+                                                        )}
                                                     </p>
                                                 </div>
                                             </div>
