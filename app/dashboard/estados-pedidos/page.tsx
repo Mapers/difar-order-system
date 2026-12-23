@@ -278,8 +278,14 @@ export default function OrderStatusManagementPage() {
       setPedidoHermano(null)
       if (newState === 4) setShowDocumentAlert(true)
 
-    } catch (error) {
+    } catch (error: any) {
       console.error('Error al cambiar estado:', error)
+      // P. ej. pedido web al contado que Caja aún no cobra: no se puede marcar como entregado.
+      toast({
+        title: 'No se pudo cambiar el estado',
+        description: error?.response?.data?.message || 'Inténtalo de nuevo.',
+        variant: 'destructive'
+      })
     } finally {
       setLoading(false)
     }

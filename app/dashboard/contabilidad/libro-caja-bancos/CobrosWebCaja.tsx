@@ -11,7 +11,7 @@ import {
     AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
 } from "@/components/ui/alert-dialog"
 import {
-    Loader2, RefreshCw, CheckCheck, BadgeCheck, MessageSquareWarning, Inbox, History, Undo2, Search, FileText, Globe,
+    Loader2, RefreshCw, CheckCheck, MessageSquareWarning, Inbox, History, Undo2, Search, FileText, Globe, Clock,
 } from "lucide-react"
 import { toast } from "@/app/hooks/useToast"
 import apiClient from "@/app/api/client"
@@ -22,11 +22,12 @@ import {
 
 /**
  * Cobros web: pedidos AL CONTADO de la web de clientes (cliente.difar.click). Decisión DIFAR 22/12/2026:
- *   1) Caja VERIFICA que el dinero llegó a la cuenta (importe, operación, fecha y cuenta): el pedido queda autorizado
- *      y se atiende. Si no llegó o no coincide, lo OBSERVA con un motivo y el cliente sube otro voucher.
- *   2) Con la factura emitida (Estados de pedidos, antes del despacho), Caja COBRA: amortiza la factura con lo
- *      verificado; si pagó menos el resto queda debiendo, y si pagó de más el excedente queda como saldo a favor
- *      (13 OP, cuenta 1220101). Mismo asiento que la aceptación de planillas y la línea DEP. WEB al banco.
+ *   1) El cliente pide y sube el voucher; Facturación emite la factura (Comprobantes). Sin factura, Caja no actúa.
+ *   2) Con la factura emitida, Caja VERIFICA Y COBRA en un solo paso: confirma la cuenta, la operación, la fecha y el
+ *      importe que llegó, y amortiza la factura; si pagó menos el resto queda debiendo, y si pagó de más el excedente
+ *      queda como saldo a favor (13 OP, cuenta 1220101). Mismo asiento que la aceptación de planillas + DEP. WEB.
+ *   3) Si el dinero no llegó, Caja lo OBSERVA: el cliente puede subir otro voucher; Facturación anula la factura o
+ *      gerencia decide mantenerla pendiente. El pedido no pasa a Entregado hasta que Caja cobre.
  */
 
 // Los vouchers se sirven desde el backend (sin el sufijo /api); la BD guarda la ruta relativa /uploads/...
@@ -96,8 +97,9 @@ export function CobrosWebCaja({ catalogos, onPendientes }: Props) {
                 const sig: Record<number, Verificacion> = {}
                 for (const p of lista) {
                     sig[p.id_pago] = prev[p.id_pago] ?? {
-                        codBco: p.cod_bco, operacion: p.numero_operacion ?? '', fecha: isoLocal(new Date()),
-                        importe: String(Number(p.importe_pedido).toFixed(2)),
+                        codBco: p.cod_bco, operacion: p.numero_operacion ?? '',
+                        fecha: String(p.fecha_operacion ?? '').slice(0, 10) || isoLocal(new Date()),
+                        importe: String(Number(p.importe ?? p.importe_pedido).toFixed(2)),
                     }
                 }
                 return sig
@@ -105,13 +107,11 @@ export function CobrosWebCaja({ catalogos, onPendientes }: Props) {
             setCobro(prev => {
                 const sig: Record<number, Cobro> = {}
                 for (const p of lista) {
-                    sig[p.id_pago] = prev[p.id_pago] ?? {
-                        idCaja: '', fecha: String(p.fecha_operacion ?? '').slice(0, 10) || isoLocal(new Date()),
-                    }
+                    sig[p.id_pago] = prev[p.id_pago] ?? { idCaja: '', fecha: isoLocal(new Date()) }
                 }
                 return sig
             })
-            onPendientes?.(lista.filter(p => p.estado === 'POR_VERIFICAR' || p.documentos).length)
+            onPendientes?.(lista.filter(p => p.documentos).length) // solo los que Caja puede atender (con factura)
         } catch (e) {
             toast({ title: "Error", description: mensajeDe(e, "No se pudieron cargar los cobros web."), variant: "destructive" })
         } finally {
@@ -157,25 +157,22 @@ export function CobrosWebCaja({ catalogos, onPendientes }: Props) {
         }
     }
 
-    const verificar = (p: CajaCobroWebPendiente) => {
+    const verificarYCobrar = (p: CajaCobroWebPendiente) => {
         const v = verif[p.id_pago]
+        const c = cobro[p.id_pago]
         const importe = Number(v?.importe)
         if (!v?.codBco || !v.operacion.trim() || !v.fecha || !(importe > 0)) {
             toast({ title: "Faltan datos", description: "Indica la cuenta, el N.º de operación, la fecha y el importe que llegó.", variant: "destructive" })
             return
         }
-        correr(p.id_pago, () => CajaBancosService.cobroWebVerificar(p.id_pago, { codBco: v.codBco, operacion: v.operacion.trim(), fecha: v.fecha, importe }),
-            `Pago del pedido ${p.pedidos ?? p.nro_pedido} verificado: ya se puede atender.`)
-    }
-
-    const cobrar = (p: CajaCobroWebPendiente) => {
-        const c = cobro[p.id_pago]
         if (!c?.idCaja || !c.fecha) {
             toast({ title: "Faltan datos", description: "Elige la caja y la fecha del cobro.", variant: "destructive" })
             return
         }
-        correr(p.id_pago, () => CajaBancosService.cobroWebAceptar(p.id_pago, Number(c.idCaja), c.fecha),
-            `Cobro del pedido ${p.pedidos ?? p.nro_pedido} registrado en la cuenta del cliente.`)
+        correr(p.id_pago, () => CajaBancosService.cobroWebAceptar(p.id_pago, {
+            codBco: v.codBco, operacion: v.operacion.trim(), fechaOperacion: v.fecha, importe,
+            idCaja: Number(c.idCaja), fecha: c.fecha,
+        }), `Pago del pedido ${p.pedidos ?? p.nro_pedido} verificado y cobrado: ya se puede entregar.`)
     }
 
     const confirmarObservar = async () => {
@@ -191,7 +188,7 @@ export function CobrosWebCaja({ catalogos, onPendientes }: Props) {
 
     const confirmarRevertir = async () => {
         if (!revertir) return
-        const ok = await correr(revertir.id_pago, () => CajaBancosService.cobroWebRevertir(revertir.id_pago), 'Cobro revertido: vuelve a verificado.')
+        const ok = await correr(revertir.id_pago, () => CajaBancosService.cobroWebRevertir(revertir.id_pago), 'Cobro revertido: vuelve a por verificar.')
         if (ok) { setRevertir(null); cargarHistorial() }
     }
 
@@ -244,7 +241,7 @@ export function CobrosWebCaja({ catalogos, onPendientes }: Props) {
                     const c = cobro[p.id_pago]
                     const est = ESTADO[p.estado]
                     const ocupado = trabajando === p.id_pago
-                    const importe = Number(p.importe ?? 0)
+                    const importe = Number(v?.importe ?? 0)
                     const saldo = p.saldo_documentos == null ? null : Number(p.saldo_documentos)
                     const aplica = saldo == null ? 0 : Math.min(importe, saldo)
                     const anticipo = saldo == null ? 0 : Math.max(0, Math.round((importe - saldo) * 100) / 100)
@@ -263,11 +260,9 @@ export function CobrosWebCaja({ catalogos, onPendientes }: Props) {
                                 </div>
                                 <div className="ml-auto text-right">
                                     <p className="font-mono text-sm font-bold tabular-nums text-emerald-700 dark:text-emerald-400">
-                                        S/ {money(p.estado === 'VERIFICADO' ? p.importe : p.importe_pedido)}
+                                        S/ {money(p.importe_pedido)}
                                     </p>
-                                    <p className="text-[10.5px] text-muted-foreground">
-                                        {p.estado === 'VERIFICADO' ? `verificado · pedido S/ ${money(p.importe_pedido)}` : 'total del pedido'}
-                                    </p>
+                                    <p className="text-[10.5px] text-muted-foreground">total del pedido</p>
                                 </div>
                             </div>
 
@@ -286,8 +281,18 @@ export function CobrosWebCaja({ catalogos, onPendientes }: Props) {
                                         {p.cuenta_banco && <> · cuenta {p.cuenta_banco}</>}
                                     </p>
 
-                                    {p.estado === 'POR_VERIFICAR' && v && (
+                                    {!p.documentos ? (
+                                        <p className="flex items-start gap-1.5 rounded-md bg-sky-50 px-2 py-1.5 text-sky-800 dark:bg-sky-950/50 dark:text-sky-300">
+                                            <Clock className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                                            Esperando la factura: Facturación debe emitirla en Comprobantes. Sin factura, Caja no puede verificar ni cobrar.
+                                        </p>
+                                    ) : v && c && (
                                         <>
+                                            <p className="flex flex-wrap items-center gap-1.5">
+                                                <FileText className="h-3.5 w-3.5 text-indigo-600" />
+                                                <span className="font-mono font-semibold">{p.documentos}</span>
+                                                <span className="text-muted-foreground">· saldo S/ {money(saldo)}</span>
+                                            </p>
                                             <p className="font-semibold">Revisa el movimiento en el banco y confirma lo que llegó:</p>
                                             <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
                                                 <div className="grid gap-1">
@@ -316,76 +321,34 @@ export function CobrosWebCaja({ catalogos, onPendientes }: Props) {
                                                            onChange={e => setV(p.id_pago, 'importe', e.target.value)} />
                                                 </div>
                                             </div>
-                                            {Number(v.importe) > 0 && Math.abs(Number(v.importe) - Number(p.importe_pedido)) >= 0.01 && (
-                                                <p className="rounded-md bg-amber-50 px-2 py-1.5 text-amber-800 dark:bg-amber-950/50 dark:text-amber-300">
-                                                    {Number(v.importe) < Number(p.importe_pedido)
-                                                        ? `Pagó S/ ${money(Number(p.importe_pedido) - Number(v.importe))} menos: lo verificado amortiza la factura y el resto queda debiendo.`
-                                                        : `Pagó S/ ${money(Number(v.importe) - Number(p.importe_pedido))} de más: el excedente quedará como saldo a favor del cliente.`}
-                                                </p>
-                                            )}
-                                            <div className="flex flex-wrap justify-end gap-2">
-                                                <Button size="sm" variant="outline" className="gap-1.5 text-red-600 hover:text-red-700" disabled={ocupado}
+                                            <div className="grid gap-1 rounded-md border bg-muted/30 p-2 sm:grid-cols-3">
+                                                <span>Amortiza: <b className="font-mono">S/ {money(aplica)}</b></span>
+                                                <span className={debe > 0 ? 'text-amber-700 dark:text-amber-400' : ''}>Queda debiendo: <b className="font-mono">S/ {money(debe)}</b></span>
+                                                <span className={anticipo > 0 ? 'text-emerald-700 dark:text-emerald-400' : ''}>Saldo a favor (13 OP): <b className="font-mono">S/ {money(anticipo)}</b></span>
+                                            </div>
+                                            <div className="flex flex-wrap items-end justify-end gap-2">
+                                                <Button size="sm" variant="outline" className="mr-auto gap-1.5 text-red-600 hover:text-red-700" disabled={ocupado}
                                                         onClick={() => { setObservar(p); setMotivo('') }}>
-                                                    <MessageSquareWarning className="h-4 w-4" /> Observar
+                                                    <MessageSquareWarning className="h-4 w-4" /> Observar (no llegó)
                                                 </Button>
-                                                <Button size="sm" className="gap-1.5 bg-sky-600 text-white hover:bg-sky-700" disabled={ocupado} onClick={() => verificar(p)}>
-                                                    {ocupado ? <Loader2 className="h-4 w-4 animate-spin" /> : <BadgeCheck className="h-4 w-4" />} Verificar pago
+                                                <div className="grid gap-1">
+                                                    <Label className="text-[11px]">Caja</Label>
+                                                    <select className="h-8 w-56 rounded-md border border-input bg-background px-2 text-xs" value={c.idCaja} disabled={ocupado}
+                                                            onChange={e => setC(p.id_pago, 'idCaja', e.target.value)}>
+                                                        <option value="">Elegir...</option>
+                                                        {cajasSoles.map(cj => <option key={cj.IdCaja} value={String(cj.IdCaja)}>{cj.Descripcion}</option>)}
+                                                    </select>
+                                                </div>
+                                                <div className="grid gap-1">
+                                                    <Label className="text-[11px]">Fecha del cobro</Label>
+                                                    <Input type="date" className="h-8 w-40 text-xs" value={c.fecha} disabled={ocupado}
+                                                           onChange={e => setC(p.id_pago, 'fecha', e.target.value)} />
+                                                </div>
+                                                <Button size="sm" className="gap-1.5 bg-emerald-600 text-white shadow-md shadow-emerald-600/30 hover:bg-emerald-700"
+                                                        disabled={ocupado || !(saldo && saldo > 0) || !(importe > 0)} onClick={() => verificarYCobrar(p)}>
+                                                    {ocupado ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCheck className="h-4 w-4" />} Verificar y cobrar S/ {money(importe)}
                                                 </Button>
                                             </div>
-                                        </>
-                                    )}
-
-                                    {p.estado === 'VERIFICADO' && c && (
-                                        <>
-                                            <p className="text-muted-foreground">
-                                                Verificado: S/ <b className="font-mono text-foreground">{money(p.importe)}</b> · Op. <b className="font-mono text-foreground">{p.numero_operacion}</b> del {fmtFecha(p.fecha_operacion)} · {p.cuenta_banco}
-                                            </p>
-                                            {p.documentos ? (
-                                                <>
-                                                    <p className="flex flex-wrap items-center gap-1.5">
-                                                        <FileText className="h-3.5 w-3.5 text-indigo-600" />
-                                                        <span className="font-mono font-semibold">{p.documentos}</span>
-                                                        <span className="text-muted-foreground">· saldo S/ {money(saldo)}</span>
-                                                    </p>
-                                                    <div className="grid gap-1 rounded-md border bg-muted/30 p-2 sm:grid-cols-3">
-                                                        <span>Amortiza: <b className="font-mono">S/ {money(aplica)}</b></span>
-                                                        <span>Queda debiendo: <b className="font-mono">S/ {money(debe)}</b></span>
-                                                        <span>Saldo a favor (13 OP): <b className="font-mono">S/ {money(anticipo)}</b></span>
-                                                    </div>
-                                                    <div className="flex flex-wrap items-end justify-end gap-2">
-                                                        <div className="grid gap-1">
-                                                            <Label className="text-[11px]">Caja</Label>
-                                                            <select className="h-8 w-56 rounded-md border border-input bg-background px-2 text-xs" value={c.idCaja} disabled={ocupado}
-                                                                    onChange={e => setC(p.id_pago, 'idCaja', e.target.value)}>
-                                                                <option value="">Elegir...</option>
-                                                                {cajasSoles.map(cj => <option key={cj.IdCaja} value={String(cj.IdCaja)}>{cj.Descripcion}</option>)}
-                                                            </select>
-                                                        </div>
-                                                        <div className="grid gap-1">
-                                                            <Label className="text-[11px]">Fecha del cobro</Label>
-                                                            <Input type="date" className="h-8 w-40 text-xs" value={c.fecha} disabled={ocupado}
-                                                                   onChange={e => setC(p.id_pago, 'fecha', e.target.value)} />
-                                                        </div>
-                                                        <Button size="sm" className="gap-1.5 bg-emerald-600 text-white shadow-md shadow-emerald-600/30 hover:bg-emerald-700"
-                                                                disabled={ocupado || !(saldo && saldo > 0)} onClick={() => cobrar(p)}>
-                                                            {ocupado ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCheck className="h-4 w-4" />} Cobrar S/ {money(p.importe)}
-                                                        </Button>
-                                                    </div>
-                                                </>
-                                            ) : (
-                                                <p className="rounded-md bg-sky-50 px-2 py-1.5 text-sky-800 dark:bg-sky-950/50 dark:text-sky-300">
-                                                    Esperando el comprobante: el pedido ya está autorizado. Emite la factura en Estados de pedidos
-                                                    (se puede antes del despacho) y aquí se podrá cobrar.
-                                                </p>
-                                            )}
-                                            {!p.documentos && (p.estado_pedido ?? 1) <= 1 && (
-                                                <div className="flex justify-end">
-                                                    <Button size="sm" variant="ghost" className="gap-1.5 text-red-600 hover:text-red-700" disabled={ocupado}
-                                                            onClick={() => { setObservar(p); setMotivo('') }}>
-                                                        <MessageSquareWarning className="h-4 w-4" /> Anular verificación y observar
-                                                    </Button>
-                                                </div>
-                                            )}
                                         </>
                                     )}
                                 </div>
@@ -469,8 +432,9 @@ export function CobrosWebCaja({ catalogos, onPendientes }: Props) {
                     <AlertDialogHeader>
                         <AlertDialogTitle>Observar el pago del pedido {observar?.pedidos ?? observar?.nro_pedido}</AlertDialogTitle>
                         <AlertDialogDescription>
-                            El cliente verá el motivo en "Mis pedidos" y podrá subir otro voucher. El pedido sigue por autorizar
-                            (anularlo lo decide gerencia).
+                            El cliente verá el motivo en "Mis pedidos" y podrá subir otro voucher. La factura queda pendiente: si el
+                            dinero no llega, Facturación la anula; si el cliente se compromete a pagar, gerencia puede decidir mantenerla.
+                            El pedido no se entrega hasta que Caja cobre.
                         </AlertDialogDescription>
                     </AlertDialogHeader>
                     <Textarea value={motivo} onChange={e => setMotivo(e.target.value.slice(0, 300))} rows={3}
@@ -491,7 +455,7 @@ export function CobrosWebCaja({ catalogos, onPendientes }: Props) {
                         <AlertDialogTitle>Revertir el cobro del pedido {revertir?.nro_pedido}</AlertDialogTitle>
                         <AlertDialogDescription>
                             Se borran la amortización de la factura, el saldo a favor (si lo hubo) y la línea DEP. WEB del voucher de caja.
-                            El pago vuelve a "Verificado" para cobrarlo de nuevo.
+                            El pago vuelve a "Por verificar" para cobrarlo de nuevo (no si el pedido ya se entregó).
                         </AlertDialogDescription>
                     </AlertDialogHeader>
                     <AlertDialogFooter>

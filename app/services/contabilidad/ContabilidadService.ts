@@ -173,18 +173,16 @@ export const CajaBancosService = {
         return res.data?.data?.data ?? []
     },
 
-    cobroWebVerificar: async (idPago: number, datos: { codBco: string; operacion: string; fecha: string; importe: number }) => {
-        const res = await apiClient.post(`/contabilidad/caja/cobros-web/${idPago}/verificar`, datos)
-        return res.data?.data ?? null
-    },
-
     cobroWebRechazar: async (idPago: number, motivo: string) => {
         const res = await apiClient.post(`/contabilidad/caja/cobros-web/${idPago}/rechazar`, { motivo })
         return res.data?.data ?? null
     },
 
-    cobroWebAceptar: async (idPago: number, idCaja: number, fecha: string) => {
-        const res = await apiClient.post(`/contabilidad/caja/cobros-web/${idPago}/aceptar`, { idCaja, fecha })
+    // Un solo paso: Caja verifica lo que llegó a la cuenta y lo cobra contra la factura ya emitida.
+    cobroWebAceptar: async (idPago: number, datos: {
+        codBco: string; operacion: string; fechaOperacion: string; importe: number; idCaja: number; fecha: string
+    }) => {
+        const res = await apiClient.post(`/contabilidad/caja/cobros-web/${idPago}/aceptar`, datos)
         return res.data?.data ?? null
     },
 
