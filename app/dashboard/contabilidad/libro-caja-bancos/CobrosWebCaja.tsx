@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback, useEffect, useMemo, useState } from "react"
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react"
 import { Card } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -11,7 +11,7 @@ import {
     AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
 } from "@/components/ui/alert-dialog"
 import {
-    Loader2, RefreshCw, CheckCheck, MessageSquareWarning, Inbox, History, Undo2, Search, FileText, Globe, Clock,
+    Loader2, RefreshCw, CheckCheck, MessageSquareWarning, Inbox, History, Undo2, Search, FileText, Globe, Clock, Sparkles,
 } from "lucide-react"
 import { toast } from "@/app/hooks/useToast"
 import apiClient from "@/app/api/client"
@@ -92,14 +92,16 @@ export function CobrosWebCaja({ catalogos, onPendientes }: Props) {
         try {
             const lista = await CajaBancosService.cobrosWebPendientes()
             setPendientes(lista)
-            // Sugerencias: lo que declaró el cliente y hoy; solo llenan lo que Caja aún no tocó.
+            // Sugerencias: lo que leyó la IA del voucher (o declaró el cliente) y hoy; solo llenan lo que Caja aún no tocó.
             setVerif(prev => {
                 const sig: Record<number, Verificacion> = {}
                 for (const p of lista) {
                     sig[p.id_pago] = prev[p.id_pago] ?? {
-                        codBco: p.cod_bco, operacion: p.numero_operacion ?? '',
+                        // La cuenta donde llegó según el voucher (IA) manda sobre la que eligió el cliente, salvo que el
+                        // voucher no sea un pago a DIFAR (ahí no se sugiere nada: Caja lo revisa).
+                        codBco: (!Number(p.destino_ajeno) && p.cod_bco_voucher) || p.cod_bco, operacion: p.numero_operacion ?? '',
                         fecha: String(p.fecha_operacion ?? '').slice(0, 10) || isoLocal(new Date()),
-                        importe: String(Number(p.importe ?? p.importe_pedido).toFixed(2)),
+                        importe: String(Number(p.importe ?? p.importe_voucher ?? p.importe_pedido).toFixed(2)),
                     }
                 }
                 return sig
@@ -280,6 +282,7 @@ export function CobrosWebCaja({ catalogos, onPendientes }: Props) {
                                         {p.numero_operacion && <> · operación declarada <b className="font-mono text-foreground">{p.numero_operacion}</b></>}
                                         {p.cuenta_banco && <> · cuenta {p.cuenta_banco}</>}
                                     </p>
+                                    <LecturaIA p={p} />
 
                                     {!p.documentos ? (
                                         <p className="flex items-start gap-1.5 rounded-md bg-sky-50 px-2 py-1.5 text-sky-800 dark:bg-sky-950/50 dark:text-sky-300">
@@ -299,11 +302,16 @@ export function CobrosWebCaja({ catalogos, onPendientes }: Props) {
                                                     <Label className="text-[11px]">Cuenta donde llegó</Label>
                                                     <select className="h-8 w-full min-w-0 rounded-md border border-input bg-background px-2 text-xs" value={v.codBco} disabled={ocupado}
                                                             onChange={e => setV(p.id_pago, 'codBco', e.target.value)}>
-                                                        {!ctasBanco.some(b => b.Cod_Bco === v.codBco) && <option value={v.codBco}>{p.cuenta_banco ?? v.codBco}</option>}
+                                                        {!ctasBanco.some(b => b.Cod_Bco === v.codBco) && <option value={v.codBco}>{(v.codBco === p.cod_bco_voucher ? p.cuenta_voucher : p.cuenta_banco) ?? v.codBco}</option>}
                                                         {ctasBanco.filter(b => b.Moneda !== 'USD').map(b => (
                                                             <option key={b.Cod_Bco} value={b.Cod_Bco}>{b.NombreBanco} · {b.Nro_Cta}</option>
                                                         ))}
                                                     </select>
+                                                    {p.cod_bco_voucher && v.codBco === p.cod_bco_voucher && (
+                                                        <span className="flex items-center gap-1 text-[10.5px] text-blue-600 dark:text-blue-400">
+                                                            <Sparkles className="h-3 w-3" /> Leída del voucher por la IA
+                                                        </span>
+                                                    )}
                                                 </div>
                                                 <div className="grid gap-1">
                                                     <Label className="text-[11px]">N.º de operación</Label>
@@ -483,5 +491,58 @@ export function CobrosWebCaja({ catalogos, onPendientes }: Props) {
                 </AlertDialogContent>
             </AlertDialog>
         </div>
+    )
+}
+
+/**
+ * Lo que leyó la IA del voucher (24/12/2026, la misma lectura de la app de vendedores). Ya viene cargado en el
+ * formulario; aquí se avisa si el importe del voucher no coincide con el total del pedido.
+ */
+function LecturaIA({ p }: { p: CajaCobroWebPendiente }) {
+    if (!Number(p.lectura_ia)) return null
+    const leido = p.importe_voucher == null ? null : Number(p.importe_voucher)
+    const total = Number(p.importe_pedido)
+    const dif = leido == null ? 0 : Math.round((leido - total) * 100) / 100
+    // El cliente eligió una cuenta y el voucher muestra otra (p. ej. eligió BBVA y es un Yape o una transferencia al BCP).
+    const ajeno = !!Number(p.destino_ajeno)
+    const otraCuenta = !ajeno && !!p.cod_bco_voucher && p.cod_bco_voucher !== p.cod_bco
+    return (
+        <>
+        {ajeno && (
+            <p className="flex items-start gap-1.5 rounded-md bg-red-100 px-2 py-1.5 font-medium text-red-900 dark:bg-red-950/70 dark:text-red-200">
+                <MessageSquareWarning className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                <span>
+                    El voucher no parece un pago a DIFAR:{' '}
+                    {p.cuenta_leida && !p.cod_bco_voucher
+                        ? <>la cuenta destino <b className="font-mono">{p.cuenta_leida}</b> no es una cuenta de DIFAR</>
+                        : <>lo recibe <b>{p.destinatario ?? 'otra persona'}</b></>}
+                    . Confirma en el banco antes de cobrar; si no llegó, obsérvalo.
+                </span>
+            </p>
+        )}
+        {otraCuenta && (
+            <p className="flex items-start gap-1.5 rounded-md bg-red-50 px-2 py-1.5 text-red-800 dark:bg-red-950/50 dark:text-red-300">
+                <MessageSquareWarning className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                <span>
+                    El cliente eligió <b>{MEDIO[p.medio] ?? p.medio}</b>{p.cuenta_banco && <> ({p.cuenta_banco})</>}, pero el voucher llegó a{' '}
+                    <b>{p.cuenta_voucher ?? p.cod_bco_voucher}</b>{p.nro_cuenta_voucher && <> · {p.nro_cuenta_voucher}</>}.
+                    Ya está elegida la del voucher: confírmala en el banco.
+                </span>
+            </p>
+        )}
+        <p className={`flex flex-wrap items-center gap-1.5 rounded-md px-2 py-1.5 ${dif ? 'bg-amber-50 text-amber-800 dark:bg-amber-950/50 dark:text-amber-300' : 'bg-violet-50 text-violet-800 dark:bg-violet-950/50 dark:text-violet-300'}`}>
+            <Sparkles className="h-3.5 w-3.5 shrink-0" />
+            <span>
+                Leído del voucher:{' '}
+                {[leido != null && <b key="i" className="font-mono">S/ {money(leido)}</b>,
+                  p.fecha_operacion && <span key="f">{fmtFecha(p.fecha_operacion)}</span>,
+                  p.numero_operacion && <span key="o" className="font-mono">Op. {p.numero_operacion}</span>]
+                    .filter(Boolean).reduce<ReactNode[]>((a, x, i) => (i ? [...a, ' · ', x] : [x]), [])}
+                {dif < 0 && <> · <b>faltan S/ {money(-dif)}</b> para el total</>}
+                {dif > 0 && <> · <b>S/ {money(dif)}</b> más que el total</>}
+                {p.cuenta_leida && <> · cuenta destino <span className="font-mono">{p.cuenta_leida}</span></>}
+            </span>
+        </p>
+        </>
     )
 }

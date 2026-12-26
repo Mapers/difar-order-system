@@ -258,6 +258,20 @@ export interface CajaCobroWebPendiente {
     fecha_operacion:  string | null
     importe_pedido:   number | string
     importe:          number | string | null
+    /** Importe leído del voucher por la IA (SQL 07, 24/12/2026); Caja lo confirma. */
+    importe_voucher?: number | string | null
+    /** 1: la fecha y el importe salen de la lectura del voucher con IA. */
+    lectura_ia?:      number | null
+    /** Cuenta de DIFAR donde llegó según el voucher (IA), como la cuenta registrada de la planilla. */
+    cod_bco_voucher?:    string | null
+    cuenta_voucher?:     string | null
+    nro_cuenta_voucher?: string | null
+    /** Nro de cuenta destino tal como aparece en el voucher (puede venir enmascarado). */
+    cuenta_leida?:       string | null
+    /** Quién recibe según el voucher (IA). */
+    destinatario?:       string | null
+    /** 1: la cuenta destino o el destinatario del voucher no son de DIFAR. */
+    destino_ajeno?:      number | null
     ruta_voucher:     string
     motivo:           string | null
     creado_en:        string
