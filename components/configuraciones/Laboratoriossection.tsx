@@ -17,10 +17,15 @@ import {
 } from '@/components/ui/select'
 import {
     Edit, Trash2, RefreshCw, Save,
-    AlertCircle, Search, FlaskConical, X,
+    AlertCircle, Search, FlaskConical, X, ImagePlus,
 } from 'lucide-react'
 import { toast } from '@/app/hooks/useToast'
 import apiClient from '@/app/api/client'
+import { urlArchivo } from '@/lib/urlArchivo'
+
+// Logos (backend SQL 12, 25/12/2026): se muestran en la web de clientes (Inicio y catálogo) sobre fondo blanco.
+const LOGO_TIPOS = ['image/png', 'image/jpeg', 'image/webp']
+const LOGO_PESO_MAXIMO = 500 * 1024
 
 interface Laboratorio {
     IdLineaGe:          number
@@ -70,6 +75,63 @@ export default function LaboratoriosSection({ onOpenModalChange }: Props) {
     const [form,   setForm]   = useState<FormState>(FORM_INICIAL)
     const [errors, setErrors] = useState<Partial<FormState>>({})
 
+    // Logos: código de línea -> ruta guardada. avisoLogos: el backend no los puede atender (p. ej. falta el SQL 12).
+    const [logos,      setLogos]      = useState<Map<string, string>>(new Map())
+    const [avisoLogos, setAvisoLogos] = useState<string | null>(null)
+    const [cargandoLogo, setCargandoLogo] = useState<string | null>(null)
+
+    const fetchLogos = useCallback(async () => {
+        try {
+            const res = await apiClient.get('/laboratorios/logos')
+            const filas: { codigo?: string; logo?: string | null }[] = res.data?.data?.data ?? []
+            setLogos(new Map(filas.filter(f => f.codigo && f.logo).map(f => [String(f.codigo).trim(), String(f.logo)])))
+            setAvisoLogos(null)
+        } catch (err: any) {
+            setAvisoLogos(err?.response?.data?.message || 'No se pudieron cargar los logos.')
+        }
+    }, [])
+
+    const subirLogo = async (lab: Laboratorio, archivo: File | undefined) => {
+        if (!archivo) return
+        if (!LOGO_TIPOS.includes(archivo.type)) {
+            toast({ title: 'Formato no válido', description: 'El logo debe ser PNG, JPG o WEBP.', variant: 'destructive' })
+            return
+        }
+        if (archivo.size > LOGO_PESO_MAXIMO) {
+            toast({ title: 'Archivo muy pesado', description: 'El logo no debe superar los 500 KB.', variant: 'destructive' })
+            return
+        }
+        const codigo = lab.Codigo_Linea.trim()
+        setCargandoLogo(codigo)
+        try {
+            const fd = new FormData()
+            fd.append('logo', archivo)
+            const res = await apiClient.post(`/laboratorios/${encodeURIComponent(codigo)}/logo`, fd)
+            const ruta = res.data?.data?.ruta
+            if (ruta) setLogos(m => new Map(m).set(codigo, String(ruta)))
+            toast({ title: '✓ Logo guardado', description: `${lab.Descripcion} ya muestra su logo en la web de clientes.` })
+        } catch (err: any) {
+            toast({ title: 'Error', description: err?.response?.data?.message || 'No se pudo guardar el logo.', variant: 'destructive' })
+        } finally {
+            setCargandoLogo(null)
+        }
+    }
+
+    const quitarLogo = async (lab: Laboratorio) => {
+        const codigo = lab.Codigo_Linea.trim()
+        if (!window.confirm(`¿Quitar el logo de ${lab.Descripcion}? En la web de clientes volverá a verse con sus iniciales.`)) return
+        setCargandoLogo(codigo)
+        try {
+            await apiClient.delete(`/laboratorios/${encodeURIComponent(codigo)}/logo`)
+            setLogos(m => { const c = new Map(m); c.delete(codigo); return c })
+            toast({ title: '✓ Logo quitado', description: `${lab.Descripcion} ya no tiene logo.` })
+        } catch (err: any) {
+            toast({ title: 'Error', description: err?.response?.data?.message || 'No se pudo quitar el logo.', variant: 'destructive' })
+        } finally {
+            setCargandoLogo(null)
+        }
+    }
+
     const fetchLaboratorios = useCallback(async (q = '') => {
         setLoading(true)
         try {
@@ -101,7 +163,8 @@ export default function LaboratoriosSection({ onOpenModalChange }: Props) {
     useEffect(() => {
         fetchLaboratorios()
         fetchCombos()
-    }, [fetchLaboratorios])
+        fetchLogos()
+    }, [fetchLaboratorios, fetchLogos])
 
     const abrirNuevo = useCallback(() => {
         setEditando(null)
@@ -190,6 +253,13 @@ export default function LaboratoriosSection({ onOpenModalChange }: Props) {
                 )}
             </div>
 
+            {avisoLogos && (
+                <div className="mb-4 flex items-start gap-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2.5 text-xs text-amber-800 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-200">
+                    <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
+                    <span>Logos no disponibles: {avisoLogos}</span>
+                </div>
+            )}
+
             {loading ? (
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                     {Array.from({ length: 4 }).map((_, i) => (
@@ -206,7 +276,11 @@ export default function LaboratoriosSection({ onOpenModalChange }: Props) {
                 </div>
             ) : (
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                    {laboratorios.map(lab => (
+                    {laboratorios.map(lab => {
+                        const codigo = lab.Codigo_Linea.trim()
+                        const logo = urlArchivo(logos.get(codigo))
+                        const ocupado = cargandoLogo === codigo
+                        return (
                         <Card key={lab.IdLineaGe} className="overflow-hidden hover:shadow-md transition-shadow">
                             <CardContent className="p-4">
 
@@ -225,6 +299,42 @@ export default function LaboratoriosSection({ onOpenModalChange }: Props) {
                                         </div>
                                     </div>
                                 </div>
+
+                                {/* Logo: así se verá en la web de clientes (tarjeta blanca, sin deformar) */}
+                                <div className="mb-3 flex items-center gap-3">
+                                    <div className="flex h-16 w-36 shrink-0 items-center justify-center overflow-hidden rounded-lg border bg-white px-2">
+                                        {logo ? (
+                                            // eslint-disable-next-line @next/next/no-img-element
+                                            <img src={logo} alt={`Logo de ${lab.Descripcion}`} className="max-h-full max-w-full object-contain" />
+                                        ) : (
+                                            <span className="text-[11px] text-slate-400">Sin logo</span>
+                                        )}
+                                    </div>
+                                    <div className="flex min-w-0 flex-col gap-1.5">
+                                        <label className={`inline-flex cursor-pointer items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-xs font-medium transition-colors hover:bg-accent ${ocupado || avisoLogos ? 'pointer-events-none opacity-50' : ''}`}>
+                                            {ocupado ? <RefreshCw className="h-3.5 w-3.5 animate-spin" /> : <ImagePlus className="h-3.5 w-3.5" />}
+                                            {logo ? 'Cambiar logo' : 'Subir logo'}
+                                            <input
+                                                type="file"
+                                                accept="image/png,image/jpeg,image/webp"
+                                                className="sr-only"
+                                                disabled={ocupado || !!avisoLogos}
+                                                onChange={e => { subirLogo(lab, e.target.files?.[0]); e.target.value = '' }}
+                                            />
+                                        </label>
+                                        {logo && (
+                                            <button
+                                                type="button"
+                                                onClick={() => quitarLogo(lab)}
+                                                disabled={ocupado}
+                                                className="inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs text-red-600 transition-colors hover:bg-red-50 disabled:opacity-50 dark:hover:bg-red-950/40"
+                                            >
+                                                <Trash2 className="h-3.5 w-3.5" /> Quitar
+                                            </button>
+                                        )}
+                                    </div>
+                                </div>
+                                <p className="mb-3 -mt-1 text-[10.5px] text-muted-foreground">PNG, JPG o WEBP de hasta 500 KB; mejor horizontal y con fondo transparente.</p>
 
                                 <div className="space-y-1.5 mb-4 bg-muted rounded-lg p-2.5 text-xs">
                                     <div className="flex justify-between gap-2">
@@ -252,7 +362,8 @@ export default function LaboratoriosSection({ onOpenModalChange }: Props) {
                                 </div>
                             </CardContent>
                         </Card>
-                    ))}
+                        )
+                    })}
                 </div>
             )}
 
