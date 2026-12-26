@@ -123,7 +123,7 @@ const ProductName = ({ item }: { item: PedidoDet }) => (
     <div className="flex items-center gap-1.5 flex-wrap">
         {(item.is_editado === 'S' && Number(item.precioPedido) > 0) &&
           <Pen className="h-4 w-4 text-blue-600 shrink-0" />}
-        {/* Precio 0 = regalo: del vendedor (editado) o de una oferta de la web (ver [OFERTA] en las notas). */}
+        {/* Precio 0 = regalo: del vendedor (editado) o de una oferta de la web (ver [OFERTAS] en las notas). */}
         {Number(item.precioPedido) === 0 &&
           <Gift className="h-4 w-4 text-pink-600 shrink-0" />}
         {item.is_autorizado === 'S' &&
