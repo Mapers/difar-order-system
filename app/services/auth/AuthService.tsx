@@ -14,7 +14,7 @@ export class AuthService {
    */
   static async solicitarCodigo(dni: string) {
     const response = await apiClient.post(`auth/solicitar-codigo`, { dni });
-    return response.data as { success: boolean; message: string; data?: { telefono: string; minutos: number } };
+    return response.data as { success: boolean; message: string; data?: { telefono: string; minutos: number; canal?: 'sms' | 'whatsapp' } };
   };
 
   static async verificarCodigo(data: SmsCheck) {

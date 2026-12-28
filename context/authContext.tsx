@@ -25,6 +25,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
     const [pendingRoleSelection, setPendingRoleSelection] = useState<boolean>(false);
     const [switchingRole, setSwitchingRole] = useState<boolean>(false);
     const [errors, setErrors] = useState<string[]>([]);
+    const [canalCodigo, setCanalCodigo] = useState<'sms' | 'whatsapp'>('sms');
     const [loading, setLoading] = useState<boolean>(true);
     const router = useRouter();
     const [globalConfigs, setGlobalConfigs] = useState<AppConfig[]>([]);
@@ -107,7 +108,9 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
             try {
                 const response = await AuthService.solicitarCodigo(userData.dni);
                 if (response && response.success) {
-                    return response.data?.telefono || 'tu teléfono registrado'
+                    const canal: 'sms' | 'whatsapp' = response.data?.canal === 'whatsapp' ? 'whatsapp' : 'sms'
+                    setCanalCodigo(canal)
+                    return { telefono: response.data?.telefono || 'tu teléfono registrado', canal }
                 }
                 return undefined
             } catch (e: any) {
@@ -121,7 +124,9 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
                 if (!tokenResult.isValid || !tokenResult.user) return undefined
                 tokenRef.current = antiguo.data
                 const resInsert = await AuthService.insertToken({ dni: userData.dni, telefono: tokenResult.user.telefono })
-                return resInsert?.success ? 'tu teléfono registrado' : undefined
+                // Backend anterior: el código iba siempre por WhatsApp.
+                if (resInsert?.success) setCanalCodigo('whatsapp')
+                return resInsert?.success ? { telefono: 'tu teléfono registrado', canal: 'whatsapp' as const } : undefined
             }
         } catch (error: any) {
             if (error.response) {
@@ -323,6 +328,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
                 user,
                 signup,
                 sendDni,
+                canalCodigo,
                 signin,
                 ingresarComoVendedor,
                 ingresarComoRepresentante,

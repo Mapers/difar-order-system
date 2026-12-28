@@ -9,6 +9,9 @@ import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle }
 import { Label } from "@/components/ui/label"
 import { Lock, User, ArrowRight, ArrowLeft, Delete, ShieldCheck } from "lucide-react"
 import { useAuth } from "@/context/authContext"
+
+/** "Se envió el código de verificación vía SMS" (o vía WhatsApp si el SMS falló). */
+const textoCodigoEnviado = (canal: "sms" | "whatsapp") => `Se envió el código de verificación vía ${canal === "whatsapp" ? "WhatsApp" : "SMS"}`
 import { SmsCheck, SmsSend, UserLoginDTO, VendedorRelacionUnico } from "@/app/services/auth/types"
 import { AuthService } from "@/app/services/auth/AuthService"
 import { decodeToken } from "@/app/utils/tokenUtils"
@@ -17,7 +20,7 @@ import { toast } from "@/app/hooks/useToast"
 import { LogoDifar } from "@/components/LogoDifar"
 
 export function LoginForm() {
-  const { signin, sendDni, ingresarComoVendedor, clearPendingRoleSelection, errors } = useAuth();
+  const { signin, sendDni, canalCodigo, ingresarComoVendedor, clearPendingRoleSelection, errors } = useAuth();
   const router = useRouter()
   const [dni, setDni] = useState("")
   const [verificationCode, setVerificationCode] = useState(["", "", "", "", "", ""])
@@ -42,11 +45,12 @@ export function LoginForm() {
     try {
       const formData: UserLoginDTO = { dni };
       // El servidor ya envió el código al teléfono registrado (sendDni -> /auth/solicitar-codigo).
-      const telefonoEnmascarado = await sendDni(formData);
-      if (telefonoEnmascarado) {
+      const envio = await sendDni(formData);
+      if (envio) {
+        // SMS; WhatsApp solo si el SMS falló (lo decide el servidor).
         setShowVerification(true);
         setVerificationCode(["", "", "", "", "", ""]);
-        toast({ title: "Código enviado", description: `Te enviamos un código por WhatsApp al ${telefonoEnmascarado}.` });
+        toast({ title: "Código enviado", description: `${textoCodigoEnviado(envio.canal)} al ${envio.telefono}.` });
       }
     } catch (error: any) {
       console.error(error);
@@ -298,7 +302,7 @@ export function LoginForm() {
                       />
                     ))}
                   </div>
-                  <p className="text-xs text-center text-muted-foreground mt-2">Te enviamos un código de 6 dígitos por WhatsApp</p>
+                  <p className="text-xs text-center text-muted-foreground mt-2">{textoCodigoEnviado(canalCodigo)}</p>
 
                   {/* Teclado numérico: type="button" en todos, si no cada tecla envía el formulario. */}
                   <div className="mx-auto mt-4 grid w-full max-w-[260px] grid-cols-3 gap-2">
@@ -370,7 +374,7 @@ export function LoginForm() {
         </CardContent>
         <CardFooter className="flex justify-center border-t border-border/60 bg-muted/30 py-3">
           <p className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
-            <ShieldCheck className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" /> Acceso seguro con código por WhatsApp
+            <ShieldCheck className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" /> Acceso seguro con código por SMS
           </p>
         </CardFooter>
       </Card>

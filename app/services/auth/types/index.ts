@@ -88,7 +88,10 @@ export interface UserRegisterDTO {
 export interface AuthContextType {
     user: User | null;
     signup: (user: UserRegisterDTO) => Promise<any>;
-    sendDni: (user: UserLoginDTO) => Promise<any>;
+    /** Teléfono enmascarado y canal del código; undefined si no se envió. */
+    sendDni: (user: UserLoginDTO) => Promise<{ telefono: string; canal: 'sms' | 'whatsapp' } | undefined>;
+    /** Por dónde llegó el último código: SMS; WhatsApp solo si el SMS falló (27/12/2026). */
+    canalCodigo: 'sms' | 'whatsapp';
     signin: (smsCheck: SmsCheck) => Promise<any>;
     ingresarComoVendedor: () => Promise<boolean>;
     ingresarComoRepresentante: () => Promise<boolean>;
