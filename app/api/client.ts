@@ -64,7 +64,8 @@ const apiClient = axios.create({
 // Línea de crédito (16/12/2026): ver, editar y cargar líneas y el crédito del cliente piden sesión.
 // reportes/docs-emitidos (18/12/2026): su endpoint exige sesión (crearRequiereSesion), así que se le adjunta el token.
 // Logos de laboratorios (25/12/2026, SQL 12): listar, subir y quitar piden el menú Configuraciones.
-const RUTAS_CON_SESION = /^\/?(amortizacion|planilla-cobranza|recibos|cobranza|usuarios|roles|contabilidad\/caja|contabilidad\/compras|contabilidad\/ventas-app|contabilidad\/actualizacion-contable|contabilidad\/sire-ventas|contabilidad\/sire-compras|contabilidad\/borradores|almacen|hoja-blanco|admin\/update-credit-line|admin\/credit-lines|admin\/credit-line-details|clientes\/credito|reportes\/docs-emitidos|cliente-app\/admin|ofertas|laboratorios\/logos|laboratorios\/[^/?]+\/logo|pedidos\/autorizar)(\/|\?|$)/;
+// Productos inalterables por terceros (27/12/2026): crear/editar precios, bonificaciones, escalas, fotos, laboratorios y sustitutos piden sesión.
+const RUTAS_CON_SESION = /^\/?(amortizacion|planilla-cobranza|recibos|cobranza|usuarios|roles|contabilidad\/caja|contabilidad\/compras|contabilidad\/ventas-app|contabilidad\/actualizacion-contable|contabilidad\/sire-ventas|contabilidad\/sire-compras|contabilidad\/borradores|almacen|hoja-blanco|admin\/update-credit-line|admin\/credit-lines|admin\/credit-line-details|clientes\/credito|reportes\/docs-emitidos|cliente-app\/admin|ofertas|laboratorios\/logos|laboratorios\/[^/?]+\/logo|pedidos\/autorizar|articulos\/(bonus|scale)\/upsert|articulos\/bonusScale\/delete|articulos\/[^/?]+\/imagen|price\/(list-prices\/edit|create|igv-afectacion\/save)|laboratorios\/(crear|actualizar)\/laboratorios|sustitutos\/(crear|actualizar|eliminar)\/sustitutos)(\/|\?|$)/;
 
 apiClient.interceptors.request.use((config) => {
   try {
