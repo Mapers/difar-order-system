@@ -4,7 +4,7 @@ import { Button } from "@/components/ui/button"
 import {
     Eye, MoreHorizontal, XCircle, Loader2, FileJson, Code,
     AlertCircle, Info, Truck, MessageCircle, Mail, Activity, Lock, PenLine, CalendarClock, ArrowLeftRight, Warehouse,
-    ClipboardCheck, CalendarDays, UserRound, FileText as FileTextIcon
+    ClipboardCheck, CalendarDays, UserRound
 } from "lucide-react"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, DropdownMenuSeparator } from "@/components/ui/dropdown-menu"
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog"
@@ -14,6 +14,7 @@ import { Comprobante } from "@/app/types/order/order-interface"
 import { RelatedGuidesModal } from "@/app/dashboard/comprobantes/modals/RelatedGuidesModal"
 import { Sequential } from "@/app/types/config-types"
 import { getEstadoSunatDestacable } from "@/app/utils/sunat"
+import { IconoDocumento, estadoPorNotas } from "@/app/dashboard/comprobantes/components/IconoDocumento"
 
 interface ComprobantesGridProps {
     comprobantes: Comprobante[]
@@ -89,6 +90,7 @@ export function ComprobantesGrid({
 
     const getEstadoConfig = (comprobante: Comprobante): {
         label: string
+        ayuda?: string
         badgeBg: string
         textColor: string
         icon?: React.ReactNode
@@ -96,7 +98,7 @@ export function ComprobantesGrid({
     } => {
         if (comprobante.estado_correlativo === 'LIBRE') {
             return {
-                label: 'LIBRE',
+                label: 'Número sin usar',
                 badgeBg: 'bg-muted',
                 textColor: 'text-muted-foreground',
                 icon: <Lock className="h-3 w-3 mr-1 opacity-60" />
@@ -105,7 +107,7 @@ export function ComprobantesGrid({
 
         if (comprobante.tipo_comprobante === null) {
             return {
-                label: comprobante?.estado || '',
+                label: comprobante?.estado === 'No utilizado' ? 'Número sin usar' : comprobante?.estado || '',
                 badgeBg: 'bg-muted',
                 textColor: 'text-muted-foreground',
             }
@@ -150,25 +152,28 @@ export function ComprobantesGrid({
 
         if (comprobante.tipoNC === 'nota_credito') {
             return {
-                label: 'Nota de Crédito',
-                badgeBg: 'bg-purple-50 border border-purple-200',
+                label: '',
+                badgeBg: '',
                 textColor: 'text-purple-700',
             }
         }
 
-        if (comprobante.tipoNC !== 'sin_nc') {
+        const notas = estadoPorNotas(comprobante)
+        if (notas) {
             return {
-                label: `NC ${comprobante.tipoNC.toUpperCase()}`,
-                badgeBg: 'bg-purple-50 border border-purple-200',
-                textColor: 'text-purple-700',
+                label: notas.label,
+                ayuda: notas.ayuda,
+                badgeBg: notas.cubierta ? 'bg-slate-100 border border-slate-200' : 'bg-orange-50 border border-orange-200',
+                textColor: notas.cubierta ? 'text-slate-700' : 'text-orange-700',
             }
         }
 
+        const modificado = comprobante.tieneNCModificacion === 1
         return {
-            label: 'Activo',
-            badgeBg: 'bg-green-50 border border-green-200',
-            textColor: 'text-green-700',
-            extra: (comprobante.tieneNCModificacion === 1) ? (
+            label: modificado ? 'Con nota' : 'Vigente',
+            badgeBg: modificado ? 'bg-orange-50 border border-orange-200' : 'bg-green-50 border border-green-200',
+            textColor: modificado ? 'text-orange-700' : 'text-green-700',
+            extra: modificado ? (
                 <button
                     className="ml-1 text-blue-400 hover:text-blue-600"
                     onClick={() => handleViewReasonNC('ESTE DOCUMENTO TIENE MODIFICACIONES, REVISAR NOTAS DE CRÉDITO')}
@@ -213,9 +218,7 @@ export function ComprobantesGrid({
                             <CardContent className="flex flex-1 flex-col p-0">
                                 <div className="flex items-start justify-between gap-2 border-b border-border bg-muted/40 p-4">
                                     <div className="min-w-0 flex items-start gap-2.5">
-                                        <div className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-blue-100 text-blue-600">
-                                            <FileTextIcon className="h-4 w-4" />
-                                        </div>
+                                        <IconoDocumento comprobante={comprobante} className="mt-0.5 h-9 w-9" />
                                         <div className="min-w-0">
                                             <p className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground truncate">
                                                 {getTipoComprobante(comprobante.serie)}
@@ -225,11 +228,13 @@ export function ComprobantesGrid({
                                             </p>
                                         </div>
                                     </div>
-                                    <span className={`inline-flex shrink-0 items-center px-2 py-1 rounded-full text-[11px] font-semibold ${config.badgeBg} ${config.textColor}`}>
+                                    {config.label && (
+                                    <span title={config.ayuda} className={`inline-flex shrink-0 items-center px-2 py-1 rounded-full text-[11px] font-semibold ${config.badgeBg} ${config.textColor}`}>
                                         {config.icon}
                                         {config.label}
                                         {config.extra}
                                     </span>
+                                    )}
                                 </div>
 
                                 <div className="flex flex-1 flex-col gap-3 p-4">

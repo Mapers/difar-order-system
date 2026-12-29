@@ -5,6 +5,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "
 import { Button } from "@/components/ui/button"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Label } from "@/components/ui/label"
+import { AvisoVistaPreviaDesactualizada } from "@/app/dashboard/comprobantes/components/AvisoVistaPreviaDesactualizada"
 import {
     Receipt,
     Loader2,
@@ -83,6 +84,10 @@ export function InvoiceModal({
         serie: string
         numero: string
         tipo_cpe: string
+        total: string | null
+        total_actual: string | null
+        desactualizada: boolean
+        cambios: string[]
     } | null>(null)
     const [loadingPreviewData, setLoadingPreviewData] = useState(false)
     const [planFacturacion, setPlanFacturacion] = useState<{
@@ -207,6 +212,10 @@ export function InvoiceModal({
                         serie:    data.serie    || '',
                         numero:   data.numero   || '',
                         tipo_cpe: data.tipo_cpe || '',
+                        total:          data.total ?? null,
+                        total_actual:   data.total_actual ?? null,
+                        desactualizada: !!data.desactualizada,
+                        cambios:        data.cambios ?? [],
                     })
                     const matchTipo = tiposComprobante.find(t => t.prefijo === data.serie)
                     if (matchTipo) {
@@ -690,6 +699,12 @@ export function InvoiceModal({
                                         Al confirmar la facturación se generará con estos datos el comprobante.
                                     </div>
                                 </div>
+                            )}
+                            {previewExistente && !loadingPreviewData && (
+                                <AvisoVistaPreviaDesactualizada
+                                    {...previewExistente}
+                                    indicacion="La factura se emitirá con los datos actuales del pedido. Descarte el PDF de la vista previa."
+                                />
                             )}
                             {(!previewExistente && !loadingPreviewData) && <div className="bg-yellow-50 p-3 rounded-lg border border-yellow-200">
                                 <p className="text-sm text-yellow-800">

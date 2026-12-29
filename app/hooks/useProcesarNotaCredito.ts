@@ -10,6 +10,7 @@ import {
     guardarAsiento as guardarAsientoRequest,
 } from "@/app/api/asientos"
 import {
+    AMO_ASIENTO_LABEL,
     AsientoCabecera,
     AsientoLinea,
     ComboAnioRow,
@@ -34,7 +35,7 @@ function cabeceraInicial(): AsientoCabecera {
         anioRegistro: hoy.slice(0, 4),
         tipoAsiento:  '0',               // doc_registros: 0 = REGISTROS
         destino:      false,
-        glosa:        '',  // vacía a propósito: se busca/escribe, no se preselecciona
+        glosa:        AMO_ASIENTO_LABEL,  // editable: se puede escribir o elegir otra
     }
 }
 
@@ -119,6 +120,13 @@ export function useProcesarNotaCredito() {
         [lineas]
     )
 
+    // La glosa vuelve a la normal en cada asiento: si se conservara, una glosa
+    // especial (p.ej. "... A LETRA DIMEXA") pasaría sin aviso al siguiente cliente.
+    function limpiarAsiento() {
+        setLineas([])
+        setCabecera(prev => ({ ...prev, glosa: AMO_ASIENTO_LABEL }))
+    }
+
     function agregarLinea(linea: AsientoLinea) {
         setLineas(prev => [...prev, linea])
     }
@@ -135,7 +143,7 @@ export function useProcesarNotaCredito() {
     // limpiar el detalle y volver a pedir el correlativo por si otro
     // usuario grabó un asiento mientras tanto.
     async function reiniciarVoucher() {
-        setLineas([])
+        limpiarAsiento()
         return cargarVoucher(cabecera.anioRegistro)
     }
 
@@ -155,7 +163,7 @@ export function useProcesarNotaCredito() {
                 idUsuarioWeb: user?.idUsuarioWeb ?? null,
             })
             toast({ title: "Éxito", description: "Nota de crédito aplicada correctamente" })
-            setLineas([])
+            limpiarAsiento()
             await cargarVoucher(cabecera.anioRegistro)
             return true
         } catch (error: any) {

@@ -13,6 +13,7 @@ import { Comprobante } from "@/app/types/order/order-interface"
 import { RelatedGuidesModal } from "@/app/dashboard/comprobantes/modals/RelatedGuidesModal"
 import { Sequential } from "@/app/types/config-types"
 import { getEstadoSunatDestacable } from "@/app/utils/sunat"
+import { IconoDocumento, estadoPorNotas } from "@/app/dashboard/comprobantes/components/IconoDocumento"
 
 interface ComprobantesTableProps {
     comprobantes: Comprobante[]
@@ -85,6 +86,7 @@ export function ComprobantesTable({
 
     const getEstadoConfig = (comprobante: Comprobante): {
         label: string
+        ayuda?: string
         cellBg: string
         textColor: string
         icon?: React.ReactNode
@@ -92,7 +94,7 @@ export function ComprobantesTable({
     } => {
         if (comprobante.estado_correlativo === 'LIBRE') {
             return {
-                label: 'LIBRE',
+                label: 'Número sin usar',
                 cellBg: 'bg-muted',
                 textColor: 'text-muted-foreground',
                 icon: <Lock className="h-3.5 w-3.5 mr-1 opacity-60" />
@@ -101,7 +103,7 @@ export function ComprobantesTable({
 
         if (comprobante.tipo_comprobante === null) {
             return {
-                label: comprobante?.estado || '',
+                label: comprobante?.estado === 'No utilizado' ? 'Número sin usar' : comprobante?.estado || '',
                 cellBg: 'bg-muted',
                 textColor: 'text-muted-foreground',
             }
@@ -126,7 +128,7 @@ export function ComprobantesTable({
 
         // Un problema en SUNAT (101/103/104/105/108) pesa más que tener una NC
         // asociada: es algo que hay que atender. El 102 no entra aquí, un
-        // comprobante aceptado se sigue viendo como Activo.
+        // comprobante aceptado se ve como Vigente.
         const estadoSunat = getEstadoSunatDestacable(comprobante.estado_sunat)
         if (estadoSunat) {
             const { Icon } = estadoSunat
@@ -147,31 +149,32 @@ export function ComprobantesTable({
             }
         }
 
-        // La fila que ES una nota de crédito se identifica como tal. El resto
-        // de los tipoNC ('total', 'parcial') van sobre una FACTURA e indican
-        // cuánto de ella quedó acreditado, por eso ahí sí corresponde el
-        // prefijo "NC". Sin esta distinción la NC salía como "NC NOTA_CREDITO".
+        // La fila que ES una nota de crédito se reconoce por su ícono y su tipo. 'total' y 'parcial' van
+        // sobre una FACTURA e indican cuánto de ella cubren sus notas.
         if (comprobante.tipoNC === 'nota_credito') {
             return {
-                label: 'Nota de Crédito',
-                cellBg: 'bg-purple-50',
+                label: '',
+                cellBg: '',
                 textColor: 'text-purple-700',
             }
         }
 
-        if (comprobante.tipoNC !== 'sin_nc') {
+        const notas = estadoPorNotas(comprobante)
+        if (notas) {
             return {
-                label: `NC ${comprobante.tipoNC.toUpperCase()}`,
-                cellBg: 'bg-purple-50',
-                textColor: 'text-purple-700',
+                label: notas.label,
+                ayuda: notas.ayuda,
+                cellBg: notas.cubierta ? 'bg-slate-100' : 'bg-orange-50',
+                textColor: notas.cubierta ? 'text-slate-700' : 'text-orange-700',
             }
         }
 
+        const modificado = comprobante.tieneNCModificacion === 1
         return {
-            label: 'Activo',
-            cellBg: 'bg-green-50',
-            textColor: 'text-green-700',
-            extra: (comprobante.tieneNCModificacion === 1) ? (
+            label: modificado ? 'Con nota' : 'Vigente',
+            cellBg: modificado ? 'bg-orange-50' : 'bg-green-50',
+            textColor: modificado ? 'text-orange-700' : 'text-green-700',
+            extra: modificado ? (
                 <button
                     className="ml-1 text-blue-400 hover:text-blue-600"
                     onClick={() => handleViewReasonNC('ESTE DOCUMENTO TIENE MODIFICACIONES, REVISAR NOTAS DE CRÉDITO')}
@@ -185,9 +188,10 @@ export function ComprobantesTable({
 
     const EstadoCell = ({ comprobante, mobile = false }: { comprobante: Comprobante; mobile?: boolean }) => {
         const config = getEstadoConfig(comprobante)
+        if (!config.label) return null
         if (mobile) {
             return (
-                <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold ${config.cellBg} ${config.textColor}`}>
+                <span title={config.ayuda} className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold ${config.cellBg} ${config.textColor}`}>
                     {config.icon}
                     {config.label}
                     {config.extra}
@@ -195,7 +199,7 @@ export function ComprobantesTable({
             )
         }
         return (
-            <div className={`absolute inset-0 flex items-center px-3 ${config.cellBg}`}>
+            <div title={config.ayuda} className={`absolute inset-0 flex items-center px-3 ${config.cellBg}`}>
                 <span className={`flex items-center text-xs font-semibold ${config.textColor}`}>
                     {config.icon}
                     {config.label}
@@ -247,7 +251,12 @@ export function ComprobantesTable({
                                                 ? format(addHours(parseISO(comprobante.fecha_envio), 5), "dd/MM/yyyy HH:mm a")
                                                 : '—'}
                                         </td>
-                                        <td className="p-4 text-sm">{getTipoComprobante(comprobante.serie)}</td>
+                                        <td className="p-4 text-sm">
+                                            <span className="flex items-center gap-2">
+                                                <IconoDocumento comprobante={comprobante} />
+                                                {getTipoComprobante(comprobante.serie)}
+                                            </span>
+                                        </td>
                                         <td className="p-4 font-medium text-sm">{comprobante.serie}-{comprobante.numero}</td>
                                         <td className="p-4 text-sm">{comprobante.Almacen ?? '—'}</td>
                                         <td className="p-4 text-sm">{comprobante.Vendedor ?? '—'}</td>
@@ -386,6 +395,7 @@ export function ComprobantesTable({
                                     <div className="flex justify-between items-start">
                                         <div>
                                             <div className="flex items-center gap-2 mb-1">
+                                                <IconoDocumento comprobante={comprobante} />
                                                 <span className="font-semibold text-card-foreground">
                                                     {getTipoComprobante(comprobante.serie)} {comprobante.serie}-{comprobante.numero}
                                                 </span>

@@ -14,6 +14,7 @@ import { Label } from "@/components/ui/label"
 import { FileText, Download, OctagonAlert, Link2, Loader2, RefreshCw } from "lucide-react"
 import { Pedido, PedidoDet } from "@/app/dashboard/estados-pedidos/page"
 import apiClient from "@/app/api/client"
+import { AvisoVistaPreviaDesactualizada } from "@/app/dashboard/comprobantes/components/AvisoVistaPreviaDesactualizada"
 
 interface ChangeStateDialogProps {
     open: boolean
@@ -54,6 +55,10 @@ export function ChangeStateDialog({
         serie: string
         numero: string
         tipo_cpe: string
+        total: string | null
+        total_actual: string | null
+        desactualizada: boolean
+        cambios: string[]
     } | null>(null)
     const [loadingPreviewData, setLoadingPreviewData] = useState(false)
 
@@ -72,6 +77,10 @@ export function ChangeStateDialog({
                         serie:    data.serie    || '',
                         numero:   data.numero   || '',
                         tipo_cpe: data.tipo_cpe || '',
+                        total:          data.total ?? null,
+                        total_actual:   data.total_actual ?? null,
+                        desactualizada: !!data.desactualizada,
+                        cambios:        data.cambios ?? [],
                     })
 
                     const matchTipo = tiposComprobante.find(
@@ -104,6 +113,11 @@ export function ChangeStateDialog({
 
         fetchPreviewExistente()
     }, [open, selectedOrder?.nroPedido])
+
+    // Al regenerarla, la vista previa vuelve a coincidir con el pedido.
+    useEffect(() => {
+        if (pdfPreviewBase64) setPreviewExistente(prev => prev && { ...prev, desactualizada: false })
+    }, [pdfPreviewBase64])
 
     const initDefaults = () => {
         if (tiposComprobante.length > 0) {
@@ -306,6 +320,13 @@ export function ChangeStateDialog({
                                     a <b>{hermanoNextStateInfo?.name}</b> automáticamente.
                                 </div>
                             </div>
+                        )}
+
+                        {previewExistente && !loadingPreviewData && (
+                            <AvisoVistaPreviaDesactualizada
+                                {...previewExistente}
+                                indicacion={<>Haga clic en <b>Regenerar Comprobante</b> y descarte el PDF anterior.</>}
+                            />
                         )}
 
                         {(selectedOrder.continue === 0 && !previewExistente) && (

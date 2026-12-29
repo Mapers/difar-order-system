@@ -98,7 +98,7 @@ export function CreditNotesGrid({
         if (esNoUtilizado(nota)) {
             return (
                 <Badge variant="outline" className="border-amber-300 bg-amber-50 text-amber-700">
-                    No utilizado
+                    Número sin usar
                 </Badge>
             )
         }
@@ -147,7 +147,6 @@ export function CreditNotesGrid({
         }
 
         return <div className="flex items-center gap-1">
-            <Badge className='bg-blue-100 text-blue-800 hover:bg-blue-200 border-blue-200'>Emitido</Badge>
             {nota.motivo_descripcion && nota.motivo_descripcion !== 'Nota de Crédito' && (
                 <Button
                     variant="ghost"

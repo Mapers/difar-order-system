@@ -41,7 +41,7 @@ const CONFIG: Record<CodigoSunat, EstadoSunatConfig> = {
         Icon: CheckCircle2,
     },
     '103': {
-        label: 'Aceptado',
+        label: 'Observado',
         descripcion: 'ACEPTADO CON OBSERVACIÓN',
         badgeClass: 'bg-blue-100 text-blue-700 border-blue-200',
         cellBg: 'bg-blue-50',
@@ -68,7 +68,7 @@ const CONFIG: Record<CodigoSunat, EstadoSunatConfig> = {
         Icon: XCircle,
     },
     '108': {
-        label: 'Baja pendiente',
+        label: 'Baja en trámite',
         descripcion: 'SOLICITUD DE BAJA',
         badgeClass: 'bg-muted text-muted-foreground border-border',
         cellBg: 'bg-muted',

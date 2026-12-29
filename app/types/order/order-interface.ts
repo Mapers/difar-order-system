@@ -24,6 +24,8 @@ export interface Comprobante {
     raw_response:          string  | null
     motivo_anulado?:       string  | null
     tipoNC:               string
+    /** Suma de las notas de crédito aplicadas a esta factura o boleta. */
+    nc_monto_acum?:       string | number | null
     aceptada_por_sunat?:   number  | null
     /** Código estado_documento de SUNAT: 101, 102, 103, 104, 105, 108. Ver app/utils/sunat.ts */
     estado_sunat?:         string  | null

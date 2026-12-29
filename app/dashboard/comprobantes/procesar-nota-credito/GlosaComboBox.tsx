@@ -17,7 +17,8 @@ interface Props {
 export function GlosaComboBox({ glosas, value, onChange, disabled }: Props) {
     const [open, setOpen] = useState(false)
 
-    const filtradas = glosas.filter(g => g.toLowerCase().includes(value.trim().toLowerCase()))
+    // Con una glosa registrada ya puesta se listan todas, para poder cambiarla sin borrar el texto.
+    const filtradas = glosas.includes(value) ? glosas : glosas.filter(g => g.toLowerCase().includes(value.trim().toLowerCase()))
 
     return (
         <Popover open={open && !disabled}>

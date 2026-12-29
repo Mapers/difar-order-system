@@ -51,7 +51,7 @@ export function GuiasGrid({
         if (!guia.idGuiaRemCab) {
             return (
                 <Badge variant="outline" className="text-muted-foreground border-border">
-                    No utilizado
+                    Número sin usar
                 </Badge>
             )
         }
