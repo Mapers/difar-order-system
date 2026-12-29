@@ -28,6 +28,7 @@ import AlmacenModal from "@/components/tomar-pedido/AlmacenModal"
 import ProductSearchDialog from "@/components/tomar-pedido/product-step/ProductSearchDialog"
 import PriceSelector from "@/components/tomar-pedido/product-step/PriceSelector"
 import { PriceType } from "@/app/types/order/order-interface"
+import { lineasQueSePerderian } from "@/lib/hojaBlancoDetalle"
 
 const DOC_FACTURA = "01"
 const DOC_BOLETA = "03"
@@ -100,6 +101,8 @@ interface LineaDetalle {
     PUTexto?: string
     // Línea de flete (servicio): se agrega con el botón "Agregar flete", no por el buscador.
     EsFlete?: boolean
+    // Línea que ya estaba grabada en el comprobante abierto (ver lineasQueSePerderian)
+    Guardada?: boolean
 }
 const lineaVacia = (centro = "", cuenta = ""): LineaDetalle => ({
     idArticulo: "", CodigoArticulo: "", Articulo: "", Cantidad: 1, PU: 0, Afecto: true,
@@ -267,9 +270,6 @@ export default function HojaEnBlanco() {
     const [fechaDocOriginal, setFechaDocOriginal] = useState("")
     const [detalle, setDetalle] = useState<LineaDetalle[]>([lineaVacia()])
     const [guardando, setGuardando] = useState(false)
-    // Nº de líneas con artículo que se cargaron al abrir para editar. Si al grabar
-    // se fueran a enviar menos, no se graba: evita perder líneas silenciosamente.
-    const [lineasAlAbrir, setLineasAlAbrir] = useState(0)
 
     const esNotaCreditoDebito = tipoDoc === DOC_NOTA_CREDITO || tipoDoc === DOC_NOTA_DEBITO
     const diasCredito = condicionesReal.find((c) => c.CodigoCondicion === condicion)?.DiasCdto ?? 0
@@ -526,7 +526,6 @@ export default function HojaEnBlanco() {
         setFechaDocOriginal("")
         setSelectedAlmacen(null)
         setDetalle([lineaVacia("", cuentaPorDefecto(true, cuentas))])
-        setLineasAlAbrir(0)
     }
 
     // ── Guardar: POST /hoja-blanco/comprobantes (nuevo) o PUT /:ide (edición) ──
@@ -564,13 +563,13 @@ export default function HojaEnBlanco() {
             toast({ title: "Falta el detalle", description: "Agregue al menos un item.", variant: "destructive" })
             return
         }
-        // Consistencia al editar: el SP reinserta TODO el detalle, así que una línea sin
-        // artículo no viajaría y se perdería. Si se enviarían menos líneas de las que se
-        // abrieron, no se graba.
-        if (ide !== null && lineas.length < lineasAlAbrir) {
+        // Consistencia al editar: el SP reinserta TODO el detalle, así que una línea grabada que
+        // sigue en pantalla sin artículo no viajaría y se perdería. Quitar un item sí está permitido.
+        const sinArticulo = lineasQueSePerderian(detalle)
+        if (ide !== null && sinArticulo.length > 0) {
             toast({
                 title: "No se guardó para no perder datos",
-                description: `El comprobante tenía ${lineasAlAbrir} línea(s) y se intentan guardar ${lineas.length}. Hay líneas sin artículo identificado; revísalas antes de grabar.`,
+                description: `Falta identificar el producto en el item ${sinArticulo.join(", ")}. Elige el producto o quita el item antes de grabar.`,
                 variant: "destructive",
             })
             return
@@ -694,10 +693,10 @@ export default function HojaEnBlanco() {
                     // Lo guardado se respeta: no se reasigna automaticamente
                     CuentaManual: true,
                     CentroManual: true,
+                    Guardada: true,
                 }
             })
             setDetalle(lineas.length ? lineas : [lineaVacia(centroPorAlmacen(almacen, centrosCosto), cuentaPorDefecto(true, cuentas))])
-            setLineasAlAbrir(lineas.filter((l) => l.idArticulo).length)
             if (almacen) lineas.forEach((l, i) => { if (l.CodigoArticulo && !esLineaFlete(l)) cargarLotes(i, l.CodigoArticulo, almacen.IdAlmacen) })
             setBuscarOpen(false)
         } catch (e) {
