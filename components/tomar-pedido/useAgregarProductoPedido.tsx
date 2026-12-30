@@ -6,12 +6,12 @@ import { Pedido, PedidoDet } from "@/app/dashboard/estados-pedidos/page"
 import { getProductsByAlmacenRequest, getBonificadosRequest, getEscalasRequest } from "@/app/api/products"
 import { PriceService } from "@/app/services/price/PriceService"
 import { PriceType, ProductoConLotes } from "@/app/types/order/order-interface"
-import { IAlmacen, IProduct, stockFisicoDe } from "@/app/types/order/product-interface"
+import { IAlmacen, IProduct, textoStock } from "@/app/types/order/product-interface"
 import ProductSearchDialog from "@/components/tomar-pedido/product-step/ProductSearchDialog"
 import PriceSelector from "@/components/tomar-pedido/product-step/PriceSelector"
 import LotesModal from "@/components/tomar-pedido/Lotesmodal"
 import AlmacenModal from "@/components/tomar-pedido/AlmacenModal"
-import { avisarLoteNoAlcanza, primerLoteQueAlcanza } from "@/components/tomar-pedido/lotesStock"
+import { avisarLoteNoAlcanza, loteParaPedido, primerLoteQueAlcanza } from "@/components/tomar-pedido/lotesStock"
 import ModalLoader from "@/components/modal/modalLoader"
 import { fmtFecha } from "@/lib/planilla.helper"
 import { Button } from "@/components/ui/button"
@@ -172,12 +172,7 @@ export function useAgregarProductoPedido(
       setShowLotesModal(true)
 
       const lotesRes = await PriceService.getProductLots(selectedProduct.Codigo_Art, almacen.IdAlmacen)
-      const lotes = lotesRes.data.map((l: any) => ({
-        value: `${l.numeroLote}|${l.fechaVencimiento}|${Number(l.stock).toFixed(2)}`,
-        numeroLote: l.numeroLote, fechaVencimiento: l.fechaVencimiento,
-        stock: Number(l.stock).toFixed(2),
-        stockFisico: Number(l.stockFisico ?? l.stock).toFixed(2),
-      })).filter((l: any) => Number(l.stock) > 0)
+      const lotes = lotesRes.data.map(loteParaPedido).filter((l: any) => Number(l.stock) > 0)
 
       setEditingLotes(lotes.length > 0 ? [{
         prod_codigo: selectedProduct.Codigo_Art, prod_descripcion: selectedProduct.NombreItem,
@@ -269,7 +264,7 @@ export function useAgregarProductoPedido(
             <Label className="text-sm font-medium text-foreground">
               Cant.
               <span className="ml-1 text-[10px] font-normal text-muted-foreground">
-                Stock: {stock.toFixed(0)}{` Físico: ${stockFisicoDe(selectedProduct).toFixed(0)}`} · <span className={stock - safeQuantity <= 0 ? 'text-red-500 font-semibold' : stock - safeQuantity <= 3 ? 'text-amber-500' : 'text-green-600'}>
+                {textoStock(stock, selectedProduct.StockTotal)} · <span className={stock - safeQuantity <= 0 ? 'text-red-500 font-semibold' : stock - safeQuantity <= 3 ? 'text-amber-500' : 'text-green-600'}>
                   Restante: {Math.max(0, stock - safeQuantity)}
                 </span>
               </span>

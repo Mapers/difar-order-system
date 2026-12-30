@@ -4,39 +4,10 @@ import { Download } from "lucide-react";
 import { PDFDocument, StandardFonts, rgb } from 'pdf-lib';
 import { cargarLogoPdf, dibujarCabeceraPdf } from "@/components/reporte/pdfCabecera";
 import { toast } from "@/app/hooks/useToast";
-
-export interface VentasTotalesPdfProducto {
-    Codigo_Art:   string;
-    Producto:     string;
-    AbrevUnidMed: string;
-    Cantidad:     number;
-    Ventas:       number;
-    Costo:        number;
-    Utilidad:     number;
-}
-
-export interface VentasTotalesPdfLab {
-    Laboratorio:   string;
-    TotalCantidad: number;
-    TotalVentas:   number;
-    TotalCosto:    number;
-    TotalUtilidad: number;
-    productos:     VentasTotalesPdfProducto[];
-}
-
-export interface VentasTotalesPdfData {
-    Anio:    string;
-    Mes:     string;
-    Empresa: { NombreRazSocial: string; RUC: string };
-    TotalCantidad: number;
-    TotalVentas:   number;
-    TotalCosto:    number;
-    TotalUtilidad: number;
-    Laboratorios:  VentasTotalesPdfLab[];
-}
+import { cuentaUtilidad, cuentaVentas, type PasoCuenta, type VentasTotalesData } from "@/components/reporte/ventasTotalesTipos";
 
 interface ExportVentasTotalesPdfProps {
-    data: VentasTotalesPdfData | null;
+    data: VentasTotalesData | null;
     /** resumen = una fila por laboratorio. detallado = productos dentro de cada laboratorio. */
     modo: 'resumen' | 'detallado';
     /** Texto de los filtros aplicados; se imprime en la cabecera. */
@@ -165,11 +136,50 @@ export const ExportVentasTotalesPdf: React.FC<ExportVentasTotalesPdfProps> = ({
 
             drawHeader(currentPage);
 
+            // ── Las dos cuentas (qué se suma y qué se resta) van primero en los dos modos ──
+            const anchosC = [18, 135, 272, 90];
+            const derechaC = new Set([3]);
+            const dibujarCuenta = (tituloCuenta: string, pasos: PasoCuenta[]) => {
+                checkPageBreak(20 + pasos.length * 13);
+                dibujarEncabezadoTabla(["", tituloCuenta, "", "Monto (S/.)"], anchosC, derechaC);
+                pasos.forEach((p, i) => {
+                    const signo = p.esTotal ? "=" : p.monto < 0 ? "-" : i === 0 ? "" : "+";
+                    dibujarFila([signo, p.texto, p.nota, formatMoney(p.esTotal ? p.monto : Math.abs(p.monto))], anchosC, derechaC, 8, p.esTotal ? boldFont : font);
+                    yPosition -= 13;
+                });
+                yPosition -= 8;
+            };
+            dibujarCuenta("1. Ventas", cuentaVentas(data));
+            dibujarCuenta("2. Utilidad", cuentaUtilidad(data));
+            if (data.CostoFaltante > 0) {
+                dibujarFila([`La utilidad no es real: falta el costo de S/ ${formatMoney(data.CostoFaltante)} en ventas.`, ""], [425, 90], new Set([1]), 8, boldFont);
+                yPosition -= 13;
+            }
+            if (data.Cuadre) {
+                const anchosD = [425, 90];
+                const derechaD = new Set([1]);
+                dibujarFila([data.Cuadre.Cuadra
+                    ? `Cuadra: coincide con ${data.Cuadre.ComparadoCon}.`
+                    : [
+                        data.Cuadre.SinAlmacen ? `No se puede cuadrar: ${data.Cuadre.SinAlmacen} factura(s) no tienen datos de almacén.` : "",
+                        data.Cuadre.Diferencias.length ? `${data.Cuadre.Diferencias.length} documento(s) por revisar: su salida de almacén no coincide con lo facturado.` : "",
+                    ].filter(Boolean).join(" "), ""],
+                    anchosD, derechaD, 8, boldFont);
+                yPosition -= 13;
+                for (const d of data.Cuadre.Diferencias) {
+                    checkPageBreak(13);
+                    dibujarFila([`- ${d.Detalle}`, formatMoney(d.Monto)], anchosD, derechaD, 7, font, () => rojo);
+                    yPosition -= 11;
+                }
+                yPosition -= 8;
+            }
+            checkPageBreak(60);
+
             // ─────────────────────────────────────────────────────────────
             if (modo === 'resumen') {
-                const anchos   = [195, 70, 85, 80, 85];
-                const headers  = ["Laboratorio", "Cantidad", "Ventas (S/.)", "Costo (S/.)", "Utilidad (S/.)"];
-                const derecha  = new Set([1, 2, 3, 4]);
+                const anchos   = [165, 60, 75, 75, 70, 70];
+                const headers  = ["Laboratorio", "Cantidad", "Con IGV", "Vta. neta", "Costo", "Utilidad"];
+                const derecha  = new Set([1, 2, 3, 4, 5]);
 
                 dibujarEncabezadoTabla(headers, anchos, derecha);
 
@@ -181,11 +191,12 @@ export const ExportVentasTotalesPdf: React.FC<ExportVentasTotalesPdfProps> = ({
                             lab.Laboratorio,
                             formatCant(lab.TotalCantidad),
                             formatMoney(lab.TotalVentas),
+                            formatMoney(lab.TotalVentaNeta),
                             formatMoney(lab.TotalCosto),
                             formatMoney(lab.TotalUtilidad),
                         ],
                         anchos, derecha, 8, font,
-                        (i) => (i === 4 ? colorUtilidad(lab.TotalUtilidad) : rgb(0, 0, 0))
+                        (i) => (i === 5 ? colorUtilidad(lab.TotalUtilidad) : rgb(0, 0, 0))
                     );
 
                     currentPage.drawLine({
@@ -197,9 +208,9 @@ export const ExportVentasTotalesPdf: React.FC<ExportVentasTotalesPdfProps> = ({
 
                 yPosition -= 10;
             } else {
-                const anchos  = [60, 165, 30, 60, 70, 65, 65];
-                const headers = ["Código", "Producto", "Und.", "Cantidad", "Ventas", "Costo", "Utilidad"];
-                const derecha = new Set([3, 4, 5, 6]);
+                const anchos  = [55, 145, 30, 50, 60, 60, 57, 58];
+                const headers = ["Código", "Producto", "Und.", "Cantidad", "Con IGV", "Vta. neta", "Costo", "Utilidad"];
+                const derecha = new Set([3, 4, 5, 6, 7]);
 
                 for (const lab of data.Laboratorios) {
                     checkPageBreak(60);
@@ -236,11 +247,12 @@ export const ExportVentasTotalesPdf: React.FC<ExportVentasTotalesPdfProps> = ({
                                 p.AbrevUnidMed || '-',
                                 formatCant(p.Cantidad),
                                 formatMoney(p.Ventas),
+                                formatMoney(p.VentaNeta),
                                 formatMoney(p.Costo),
                                 formatMoney(p.Utilidad),
                             ],
                             anchos, derecha, 8, font,
-                            (i) => (i === 6 ? colorUtilidad(p.Utilidad) : rgb(0, 0, 0))
+                            (i) => (i === 7 ? colorUtilidad(p.Utilidad) : rgb(0, 0, 0))
                         );
 
                         currentPage.drawLine({
@@ -250,23 +262,30 @@ export const ExportVentasTotalesPdf: React.FC<ExportVentasTotalesPdfProps> = ({
                         yPosition -= 15;
                     }
 
+                    if (lab.TotalDescuentos) {
+                        checkPageBreak(15);
+                        dibujarFila(["", "Descuentos por nota de crédito", "", "", formatMoney(lab.TotalDescuentos), "", "", ""], anchos, derecha, 8, font);
+                        yPosition -= 15;
+                    }
+
                     // Subtotal del laboratorio, cada valor bajo su columna
                     checkPageBreak(20);
                     currentPage.drawText("TOTAL LABORATORIO:", {
-                        x: margin + 5, y: yPosition, size: 9, font: boldFont, color: verde,
+                        x: margin + 5, y: yPosition, size: 8, font: boldFont, color: verde,
                     });
 
                     const subtotales: [string, number, any][] = [
                         [formatCant(lab.TotalCantidad),  3, verde],
                         [formatMoney(lab.TotalVentas),   4, verde],
-                        [formatMoney(lab.TotalCosto),    5, verde],
-                        [formatMoney(lab.TotalUtilidad), 6, colorUtilidad(lab.TotalUtilidad)],
+                        [formatMoney(lab.TotalVentaNeta), 5, verde],
+                        [formatMoney(lab.TotalCosto),    6, verde],
+                        [formatMoney(lab.TotalUtilidad), 7, colorUtilidad(lab.TotalUtilidad)],
                     ];
                     for (const [texto, idx, color] of subtotales) {
                         const bordeDerecho = margin + 5 + anchos.slice(0, idx + 1).reduce((a, c) => a + c, 0);
                         currentPage.drawText(texto, {
-                            x: bordeDerecho - boldFont.widthOfTextAtSize(texto, 9) - 8,
-                            y: yPosition, size: 9, font: boldFont, color,
+                            x: bordeDerecho - boldFont.widthOfTextAtSize(texto, 8) - 8,
+                            y: yPosition, size: 8, font: boldFont, color,
                         });
                     }
 
@@ -289,9 +308,9 @@ export const ExportVentasTotalesPdf: React.FC<ExportVentasTotalesPdfProps> = ({
             });
 
             const resumenFinal =
-                `Cantidad: ${formatCant(data.TotalCantidad)}     ` +
-                `Ventas: S/ ${formatMoney(data.TotalVentas)}     ` +
-                `Costo: S/ ${formatMoney(data.TotalCosto)}     ` +
+                `Ventas: S/ ${formatMoney(data.TotalVentas)}   ` +
+                `Venta neta: S/ ${formatMoney(data.TotalVentaNeta)}   ` +
+                `Costo: S/ ${formatMoney(data.TotalCosto)}   ` +
                 `Utilidad: S/ ${formatMoney(data.TotalUtilidad)}`;
             currentPage.drawText(resumenFinal, {
                 x: pageWidth - margin - boldFont.widthOfTextAtSize(resumenFinal, 9) - 10,

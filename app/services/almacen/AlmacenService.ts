@@ -25,7 +25,7 @@ export interface CatalogosAlmacen {
 
 export interface PersonaAlmacen { Codigo: string; Nombre: string; NombreComercial?: string | null; RUC?: string | null; Relacion?: string | null; RelacionDescripcion?: string | null }
 export interface ArticuloAlmacen { Codigo_Art: string; NombreItem: string; AbrevUnidMed?: string; MueveKardex?: number; Kardex?: number }
-export interface LoteConSaldo { Lote: string; MinVctoItem: string | null; SumaDeSaldo: string | number }
+export interface LoteConSaldo { Lote: string; MinVctoItem: string | null; SumaDeSaldo: string | number; Disponible?: number; Separado?: number }
 
 export interface FilaListado {
     Codigo_Mvto: number

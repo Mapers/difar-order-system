@@ -50,8 +50,8 @@ export const ventasTotalesRequest = async (params: {
     laboratorios?: number[]
     vendedores?: string[]
 }): Promise<any> => {
-    // Agrupa por el laboratorio real (el mismo del filtro) y la línea del artículo, como Access.
-    return apiClient.post(`/reportes/ventas-totales-2b`, params, { headers: cabeceraSesion() });
+    // Cuadra con Comprobantes y Hoja en Blanco: reglas en el backend, helpers/cuadreVentas.js.
+    return apiClient.post(`/reportes/ventas-totales-cuadre`, params, { headers: cabeceraSesion() });
 };
 
 export const hojaEnBlancoRequest = async (params: {

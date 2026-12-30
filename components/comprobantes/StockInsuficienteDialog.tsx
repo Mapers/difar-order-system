@@ -13,6 +13,9 @@ export interface ProblemaStock {
     stock_disponible: number | string
     cant_faltante: number | string
     mensaje: string
+    lote?: string | null
+    cant_separada?: number
+    pedidos?: number[]
 }
 
 export interface ResumenStock {
@@ -36,6 +39,10 @@ const num = (v: number | string | undefined) => {
     const n = Number(v)
     return Number.isFinite(n) ? n.toLocaleString('es-PE', { maximumFractionDigits: 2 }) : '—'
 }
+
+/** Por qué no alcanza cuando otro pedido separó las unidades antes. */
+const notaSeparado = (p: ProblemaStock) => !p.cant_separada ? "" :
+    `${p.lote ? ` · Lote ${p.lote}` : ""} · ${num(p.cant_separada)} separado${p.pedidos?.length ? ` por el pedido ${p.pedidos.join(", ")}` : ""}`
 
 export function StockInsuficienteDialog({
     open, onOpenChange, mensaje, resumen, detalle, nombreAlmacen,
@@ -91,7 +98,7 @@ export function StockInsuficienteDialog({
                                     <td className="px-3 py-2">
                                         <div className="font-medium">{p.nombre}</div>
                                         <div className="flex items-center gap-2 text-xs text-muted-foreground">
-                                            {p.codigo}
+                                            {p.codigo}{notaSeparado(p)}
                                             {p.tipo === 'SIN_STOCK_EN_KARDEX' && (
                                                 <Badge variant="outline" className="bg-orange-50 text-orange-700 border-orange-300">
                                                     <AlertTriangle className="mr-1 h-3 w-3" /> Sin kardex
@@ -114,7 +121,7 @@ export function StockInsuficienteDialog({
                             <div key={`${p.codigo}-${i}`} className="rounded-md border border-border p-3">
                                 <p className="text-sm font-medium">{p.nombre}</p>
                                 <div className="mt-0.5 flex items-center gap-2 text-xs text-muted-foreground">
-                                    {p.codigo}
+                                    {p.codigo}{notaSeparado(p)}
                                     {p.tipo === 'SIN_STOCK_EN_KARDEX' && (
                                         <Badge variant="outline" className="bg-orange-50 text-orange-700 border-orange-300">
                                             Sin kardex

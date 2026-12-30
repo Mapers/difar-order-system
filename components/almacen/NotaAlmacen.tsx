@@ -410,7 +410,7 @@ export function NotaAlmacen({ tipo }: { tipo: TipoMovimiento }) {
         <td className="px-2 py-1.5">
             <input inputMode="decimal" disabled={soloLectura} className={cn(claseInput, 'text-right font-mono', (excede || err(`${l.clave}:cantidad`)) && 'almacen-campo-error')}
                    value={l.cantidad} onChange={e => cambiar(l.clave, { cantidad: e.target.value.replace(/[^\d.]/g, '') })} />
-            {excede && <span className="mt-0.5 block text-[10px] font-medium text-amber-700 dark:text-amber-400">Supera el saldo del lote</span>}
+            {excede && <span className="mt-0.5 block text-[10px] font-medium text-amber-700 dark:text-amber-400">Supera lo disponible del lote</span>}
         </td>
     )
     const celdaCentro = (l: LineaNota) => <td className="px-2 py-1.5"><Combo items={opCentros} valor={l.centroCostos} onCambio={v => cambiar(l.clave, { centroCostos: v })} disabled={soloLectura} /></td>
@@ -655,7 +655,8 @@ export function NotaAlmacen({ tipo }: { tipo: TipoMovimiento }) {
                                                 {lineas.map((l, i) => {
                                                     if (esSalida) {
                                                         const lotesArt = l.codigoArt ? lotes[claveLotes(l.codigoArt)] : undefined
-                                                        const saldo = lotesArt?.find(x => x.Lote === l.lote)?.SumaDeSaldo
+                                                        const loteElegido = lotesArt?.find(x => x.Lote === l.lote)
+                                                        const saldo = loteElegido?.Disponible ?? loteElegido?.SumaDeSaldo
                                                         const excede = saldo !== undefined && (pedidoPorLote.get(`${l.codigoArt}|${l.lote}`) ?? 0) > Number(saldo)
                                                         return (
                                                             <tr key={l.clave} className={cn("align-top transition-colors animate-in fade-in-0", l.marcada && "bg-red-50/70 dark:bg-red-950/20")}>
@@ -665,9 +666,9 @@ export function NotaAlmacen({ tipo }: { tipo: TipoMovimiento }) {
                                                                     <input list={`lotes-${l.clave}`} className={cn(claseInput, 'font-mono')} value={l.lote} placeholder={lotesArt?.length ? 'Elige o escribe' : 'Lote'}
                                                                            onChange={e => cambiar(l.clave, { lote: e.target.value })} />
                                                                     <datalist id={`lotes-${l.clave}`}>
-                                                                        {(lotesArt ?? []).map(x => <option key={x.Lote} value={x.Lote}>{`Saldo ${fmt(x.SumaDeSaldo)}${x.MinVctoItem ? ' · vence ' + dmy(x.MinVctoItem) : ''}`}</option>)}
+                                                                        {(lotesArt ?? []).map(x => <option key={x.Lote} value={x.Lote}>{`Disponible ${fmt(x.Disponible ?? x.SumaDeSaldo)}${x.MinVctoItem ? ' · vence ' + dmy(x.MinVctoItem) : ''}`}</option>)}
                                                                     </datalist>
-                                                                    {saldo !== undefined && <span className="mt-0.5 block text-[10px] text-muted-foreground">Saldo del lote: {fmt(saldo)}</span>}
+                                                                    {saldo !== undefined && <span className="mt-0.5 block text-[10px] text-muted-foreground">Disponible del lote: {fmt(saldo)}{loteElegido?.Separado ? ` · separado en pedidos: ${fmt(loteElegido.Separado)}` : ''}</span>}
                                                                 </td>
                                                                 {celdaCantidad(l, excede)}
                                                                 {celdaCentro(l)}

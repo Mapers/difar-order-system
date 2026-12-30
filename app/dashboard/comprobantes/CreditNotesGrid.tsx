@@ -1,5 +1,6 @@
 import { useState } from "react"
 import { Card, CardContent } from "@/components/ui/card"
+import { ArchivosSunatMenu } from "@/app/dashboard/comprobantes/components/ArchivosSunatMenu"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
 import {
@@ -257,6 +258,7 @@ export function CreditNotesGrid({
                                                         title="Ver PDF">
                                                     <Eye className="h-4 w-4" />
                                                 </Button>
+                                                <ArchivosSunatMenu documento={nota} className="h-9 w-9" />
                                                 <DropdownMenu>
                                                     <DropdownMenuTrigger asChild>
                                                         <Button variant="ghost" size="icon" className="h-9 w-9">

@@ -1,5 +1,6 @@
 import { useState } from "react"
 import { Card, CardContent } from "@/components/ui/card"
+import { ArchivosSunatMenu } from "@/app/dashboard/comprobantes/components/ArchivosSunatMenu"
 import { Button } from "@/components/ui/button"
 import {
     Eye, MoreHorizontal, XCircle, Loader2, FileJson, Code,
@@ -290,6 +291,7 @@ export function ComprobantesGrid({
                                                         onClick={() => handleVerPdf(comprobante)} title="Ver PDF">
                                                     <Eye className="h-4 w-4" />
                                                 </Button>
+                                                <ArchivosSunatMenu documento={comprobante} className="h-9 w-9" />
                                                 {comprobante.tieneGuia === 1 && (
                                                     <Button variant="ghost" size="icon"
                                                             className="h-9 w-9 text-orange-600 hover:text-orange-700 hover:bg-orange-50"

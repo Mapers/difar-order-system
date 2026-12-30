@@ -1,3 +1,4 @@
+import { conStockDisponible } from "@/app/types/order/product-interface"
 
 import apiClient from "./client";
 import { IDate } from "@/app/types/product-interface";
@@ -23,5 +24,8 @@ export const getBonificadosRequest = async (requestBonificado: IPromocionRequest
 }
 
 export const getProductsByAlmacenRequest = async (almacen: number, codRepres: string): Promise<any> => {
-    return apiClient.get(`/articulos/byAlmacen?almacen=${almacen}&codRepres=${codRepres}`)
+    const res = await apiClient.get(`/articulos/byAlmacen?almacen=${almacen}&codRepres=${codRepres}`)
+    const datos = res.data?.data
+    if (Array.isArray(datos?.data)) datos.data = datos.data.map(conStockDisponible)
+    return res
 }

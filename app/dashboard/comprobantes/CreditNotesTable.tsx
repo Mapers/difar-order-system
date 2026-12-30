@@ -1,5 +1,6 @@
 import { useState } from "react"
 import { Card, CardContent } from "@/components/ui/card"
+import { ArchivosSunatMenu } from "@/app/dashboard/comprobantes/components/ArchivosSunatMenu"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
 import {
@@ -225,6 +226,7 @@ export function CreditNotesTable({
                                                         <Button variant="ghost" size="icon" className="h-8 w-8 text-blue-600 hover:text-blue-700 hover:bg-blue-50" onClick={() => onViewPdf(nota.serie, nota.numero)} title="Ver PDF">
                                                             <Eye className="h-4 w-4" />
                                                         </Button>
+                                                        <ArchivosSunatMenu documento={nota} className="h-8 w-8" />
 
                                                         <DropdownMenu>
                                                             <DropdownMenuTrigger asChild>
@@ -325,6 +327,7 @@ export function CreditNotesTable({
                                                 <Button variant="outline" size="sm" className="text-xs bg-transparent" onClick={() => onViewPdf(nota.serie, nota.numero)}>
                                                     <Eye className="h-3 w-3 mr-1" /> Ver PDF
                                                 </Button>
+                                                <ArchivosSunatMenu documento={nota} conTexto />
 
                                                 <DropdownMenu>
                                                     <DropdownMenuTrigger asChild>

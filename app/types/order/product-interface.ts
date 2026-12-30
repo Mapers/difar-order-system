@@ -65,6 +65,8 @@ export interface IProduct {
   NombreItem: string;
   Stock: string;
   StockFisico?: string | number;
+  /** Unidades en el almacén, con lo separado por otros pedidos (lo pone `conStockDisponible`). */
+  StockTotal?: number;
   Descripcion: string;
   presentacion: string | null;
   tieneEscala: number;
@@ -82,9 +84,23 @@ export interface IProduct {
   tieneSustitutos: number;
 }
 
-// Físico a mostrar: sin la columna (SP sin actualizar) es igual al virtual; nunca negativo.
-export const stockFisicoDe = (p: Pick<IProduct, "Stock" | "StockFisico">) =>
-  Math.max(0, Number(p.StockFisico ?? p.Stock) || 0);
+/**
+ * `Stock` pasa a ser lo disponible para vender: el backend manda en `StockFisico` el stock menos lo que ya
+ * separaron otros pedidos. Así todos los topes de las pantallas usan lo disponible.
+ */
+export const conStockDisponible = (p: IProduct): IProduct => ({
+  ...p,
+  StockTotal: Number(p.Stock) || 0,
+  Stock: String(Math.max(0, Number(p.StockFisico ?? p.Stock) || 0)),
+});
+
+/** "Disponible: 4 · Stock: 8 · Separado: 4"; si nadie separó nada, solo "Stock: 8". */
+export const textoStock = (disponible: number | string, total?: number | string, decimales = 0) => {
+  const d = Number(disponible) || 0, t = Number(total ?? d) || 0;
+  return t > d
+    ? `Disponible: ${d.toFixed(decimales)} · Stock: ${t.toFixed(decimales)} · Separado: ${(t - d).toFixed(decimales)}`
+    : `Stock: ${d.toFixed(decimales)}`;
+};
 
 // Interfaz order item
 export interface OrderItem {

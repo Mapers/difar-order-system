@@ -47,7 +47,7 @@ interface Operacion { Codigo_Op: string; Operacion: string; Motivo: number }
 interface CentroCosto { Cod_CC: string; Descripcion: string }
 interface SerieDoc { idSerieDoc: number; Nro_Serie: string; tipoDocumento: string | null; docElectronico: number }
 interface CuentaVenta { IdCtaContable: number; Cod_Contab: string; Descricpion: string }
-interface LoteItem { Lote: string; VctoItem: string | null; Saldo: string | number | null }
+interface LoteItem { Lote: string; VctoItem: string | null; Saldo: string | number | null; Disponible?: number; Separado?: number }
 
 const tipoSerieDe = (tipoDoc: string) => (tipoDoc === DOC_NOTA_CREDITO || tipoDoc === DOC_NOTA_DEBITO ? DOC_FACTURA : tipoDoc)
 const seriePorDefecto = (series: SerieDoc[], tipoDoc: string) =>
@@ -1253,7 +1253,7 @@ export default function HojaEnBlanco() {
                                                 getLabel={(i) => `Lote ${i.Lote}`}
                                                 getSub={(i) => i.Saldo === null
                                                     ? "Lote guardado · sin saldo actual"
-                                                    : `${i.VctoItem ? `Vence ${fechaCorta(i.VctoItem)}` : "Sin vencimiento"} · Saldo ${Number(i.Saldo)}`}
+                                                    : `${i.VctoItem ? `Vence ${fechaCorta(i.VctoItem)}` : "Sin vencimiento"} · Disponible ${i.Disponible ?? Number(i.Saldo)}${i.Separado ? ` · Separado en pedidos ${i.Separado}` : ""}`}
                                                 loading={l.Lotes === null}
                                                 onSelect={(it) => setLinea(idx, { Lote: it.Lote })}
                                                 onClear={() => setLinea(idx, { Lote: "" })}
@@ -1263,10 +1263,11 @@ export default function HojaEnBlanco() {
                                                 description={!l.idArticulo ? "Elige primero el producto" : l.Lotes?.length === 0 ? "Sin lotes con saldo" : "Vence primero arriba"}
                                             />
                                             {(() => {
-                                                const crudo = l.Lotes?.find((x) => x.Lote === l.Lote)?.Saldo
+                                                const elegido = l.Lotes?.find((x) => x.Lote === l.Lote)
+                                                const crudo = elegido?.Disponible ?? elegido?.Saldo
                                                 const saldo = crudo === null || crudo === undefined ? NaN : Number(crudo)
                                                 return ide === null && Number.isFinite(saldo) && l.Cantidad > saldo ? (
-                                                    <p className="text-xs font-medium text-amber-600 dark:text-amber-400">La cantidad supera el saldo del lote ({saldo}).</p>
+                                                    <p className="text-xs font-medium text-amber-600 dark:text-amber-400">La cantidad supera lo disponible del lote ({saldo}).</p>
                                                 ) : null
                                             })()}
                                             </>

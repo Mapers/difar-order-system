@@ -18,6 +18,7 @@ import {
     getProductsByAlmacenRequest,
     getProductsRequest
 } from "@/app/api/products"
+import { loteParaPedido } from "@/components/tomar-pedido/lotesStock"
 import {IProduct, ISelectedProduct, IPromocionRequest, IAlmacen} from "@/app/types/order/product-interface"
 import { IClient, ICondicion, IDistrito, IMoneda, ITerritorio } from "@/app/types/order/client-interface"
 import { useAuth } from "@/context/authContext"
@@ -307,14 +308,7 @@ export function useOrderPage() {
                     producto.product.Codigo_Art,
                     selectedAlmacen?.IdAlmacen
                 )
-                const lotes = response.data.map((lote: any) => ({
-                    value: lote.numeroLote + '|' + lote.fechaVencimiento +
-                        '|' + (Number(lote.stock) >= 0 ? Number(lote.stock).toFixed(2) : 0),
-                    numeroLote: lote.numeroLote,
-                    fechaVencimiento: lote.fechaVencimiento,
-                    stock: Number(lote.stock).toFixed(2),
-                    stockFisico: Number(lote.stockFisico ?? lote.stock).toFixed(2),
-                }))
+                const lotes = response.data.map(loteParaPedido)
 
                 const lotesFiltered = lotes.filter((item: any) => {
                     const existInCart = selectedProducts.some(s => item.value === s.lote);
@@ -724,6 +718,11 @@ export function useOrderPage() {
             }
         } catch (error) {
             console.error("Error creating order:", error)
+            toast({
+                title: "No se registró el pedido",
+                description: (error as any)?.response?.data?.message || "Revisa tu conexión e inténtalo de nuevo.",
+                variant: "error",
+            })
         } finally {
             setIsLoadingSave(false)
         }

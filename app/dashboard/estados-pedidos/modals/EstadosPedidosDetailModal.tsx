@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from "react"
 import { Sucursal } from "@/components/tomar-pedido/SucursalSelector"
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog"
+import { toast } from "@/app/hooks/useToast"
 import apiClient from "@/app/api/client"
 import { useAuth } from "@/context/authContext"
 import { Pedido, PedidoDet } from "@/app/dashboard/estados-pedidos/page"
@@ -151,7 +152,7 @@ export function EstadosPedidosDetailModal({ open, onOpenChange, nroPedido }: Est
           isEdit: item.is_editado || 'N', isAuthorize: item.is_autorizado || 'N',
         }))
       }
-      const res = await apiClient.put(`/pedidos/${nroPedido}`, payload)
+      const res = await apiClient.put(`/pedidos/${nroPedido}`, { ...payload, detalles: payloadDet.detalles })
       if (res.status === 200) {
         const res2 = await apiClient.post('/pedidosDetalles/detalles', payloadDet)
         if (res2.status === 201) {
@@ -161,8 +162,8 @@ export function EstadosPedidosDetailModal({ open, onOpenChange, nroPedido }: Est
           fetchData()
         }
       }
-    } catch {
-      setError("Error al guardar los cambios")
+    } catch (e: any) {
+      toast({ title: "No se guardaron los cambios", description: e?.response?.data?.message || "Inténtalo de nuevo.", variant: "error" })
     }
   }
 

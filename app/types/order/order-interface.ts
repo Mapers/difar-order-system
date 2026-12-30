@@ -135,7 +135,7 @@ export interface GuiaReferencia {
 
 export interface LoteProducto {
     value: string
-    stockFisico?: string
+    stockTotal?: number
 }
 
 export interface ProductoConLotes {

@@ -1,5 +1,6 @@
 import { useState } from "react"
 import { Card, CardContent } from "@/components/ui/card"
+import { ArchivosSunatMenu } from "@/app/dashboard/comprobantes/components/ArchivosSunatMenu"
 import { Button } from "@/components/ui/button"
 import {
     Eye, MoreHorizontal, XCircle, Loader2, FileJson, Code,
@@ -283,6 +284,7 @@ export function ComprobantesTable({
                                                             onClick={() => handleVerPdf(comprobante)} title="Ver PDF">
                                                         <Eye className="h-4 w-4" />
                                                     </Button>
+                                                    <ArchivosSunatMenu documento={comprobante} className="h-8 w-8" />
                                                     {comprobante.tieneGuia === 1 && (
                                                         <Button variant="ghost" size="icon"
                                                                 className="h-8 w-8 text-orange-600 hover:text-orange-700 hover:bg-orange-50"
@@ -442,6 +444,7 @@ export function ComprobantesTable({
                                                         onClick={() => handleVerPdf(comprobante)}>
                                                     <Eye className="h-3 w-3 mr-1" /> Ver PDF
                                                 </Button>
+                                                <ArchivosSunatMenu documento={comprobante} conTexto />
                                                 {comprobante.tieneGuia === 1 && (
                                                     <Button variant="outline" size="sm"
                                                             className="text-xs bg-transparent text-orange-700"

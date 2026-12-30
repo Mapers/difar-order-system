@@ -244,7 +244,7 @@ export const pantallas: PantallaGuia[] = [
         ruta: "/dashboard/reportes/ventas-totales",
         nombre: "Reporte de Ventas Totales",
         grupo: GRUPO_VENTAS,
-        resumen: "Muestra lo vendido en un mes por laboratorio, línea y producto, con su costo y utilidad.",
+        resumen: "Muestra lo vendido en un mes por laboratorio y producto, con su costo y utilidad, y lo cuadra con Comprobantes y Hoja en Blanco.",
         diagrama: {
             titulo: "De dónde salen las ventas totales del mes",
             ficha: "Reporte",
@@ -254,18 +254,21 @@ export const pantallas: PantallaGuia[] = [
                     estado: "Filtros listos", icono: "filtro", tono: "indigo", tablas: [],
                 },
                 {
-                    quien: "Sistema", modulo: "Trae las ventas", accion: "Suma lo vendido por laboratorio, línea y producto.",
+                    quien: "Sistema", modulo: "Trae las ventas", accion: "Suma facturas y hojas en blanco con IGV, y resta devoluciones y descuentos.",
                     estado: "Trayendo datos", icono: "sistema", tono: "celeste", modo: "lee",
                     tablas: [
                         { nombre: "mkardexinventarios", nota: "cantidad y venta en S/", contable: true },
                         { nombre: "marticulos", nota: "nombre del producto" },
                         { nombre: "mlote", nota: "línea del producto" },
                         { nombre: "mlineagenetica", nota: "laboratorio" },
-                        { nombre: "mcostoarticulo", nota: "costo para la utilidad" },
+                        { nombre: "mcostoarticulo", nota: "costo sin IGV para la utilidad" },
+                        { nombre: "vta_comprobante_cab", nota: "facturas y su IGV, para el cuadre" },
+                        { nombre: "vta_comprobante_sunat", nota: "estado y notas de crédito" },
+                        { nombre: "registro de ventas", nota: "total de las hojas en blanco" },
                     ],
                 },
                 {
-                    quien: "Tú", modulo: "Reporte en pantalla", accion: "Ves cantidad, venta, costo y utilidad en S/.",
+                    quien: "Tú", modulo: "Reporte en pantalla", accion: "Ves la venta, el costo, la utilidad (incluye el IGV no declarado de hojas en blanco) y si el mes cuadra.",
                     estado: "En pantalla", icono: "reporte", tono: "violeta", tablas: [],
                 },
                 descargar("Exportas el reporte completo."),

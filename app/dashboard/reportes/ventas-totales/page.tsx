@@ -19,37 +19,8 @@ import apiClient from "@/app/api/client"
 import { ventasTotalesRequest } from "@/app/api/reports"
 import { Laboratorio } from "@/app/types/user-types"
 import { ExportVentasTotalesPdf } from "@/components/reporte/exportVentasTotalesPdf"
-
-interface ProductoVenta {
-    Codigo_Art:   string
-    Producto:     string
-    AbrevUnidMed: string
-    Cantidad:     number
-    Ventas:       number
-    Costo:        number
-    Utilidad:     number
-    Linea?:       string | null
-}
-
-interface LaboratorioVenta {
-    Laboratorio:   string
-    TotalCantidad: number
-    TotalVentas:   number
-    TotalCosto:    number
-    TotalUtilidad: number
-    productos:     ProductoVenta[]
-}
-
-interface VentasTotalesData {
-    Anio:    string
-    Mes:     string
-    Empresa: { NombreRazSocial: string; RUC: string }
-    TotalCantidad: number
-    TotalVentas:   number
-    TotalCosto:    number
-    TotalUtilidad: number
-    Laboratorios:  LaboratorioVenta[]
-}
+import { CuadreVentasTotales } from "@/components/reporte/CuadreVentasTotales"
+import type { VentasTotalesData } from "@/components/reporte/ventasTotalesTipos"
 
 const fmt     = (n: number) => n.toLocaleString('es-PE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 const fmtCant = (n: number) => n.toLocaleString('es-PE', { maximumFractionDigits: 2 })
@@ -172,7 +143,7 @@ export default function VentasTotalesPage() {
         }
     }
 
-    const margenTotal = data ? margen(data.TotalUtilidad, data.TotalVentas) : null
+    const margenTotal = data ? margen(data.TotalUtilidad, data.TotalVentaNeta) : null
 
     /**
      * Los filtros van impresos en la cabecera del PDF. Se arman con los nombres
@@ -195,7 +166,7 @@ export default function VentasTotalesPage() {
             <div className="flex flex-col gap-2">
                 <h1 className="text-2xl font-bold tracking-tight text-foreground md:text-3xl">Reporte de Ventas Totales</h1>
                 <p className="text-sm text-muted-foreground md:text-base">
-                    Ventas, costo y utilidad por laboratorio y producto, para el mes seleccionado.
+                    Facturas y hojas en blanco del mes por laboratorio y producto. Venta neta = venta sin el IGV de facturas.
                 </p>
             </div>
 
@@ -387,13 +358,16 @@ export default function VentasTotalesPage() {
                             </div>
 
                             {/* Totales */}
-                            <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+                            <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
                                 <TotalCard label="Cantidad vendida" valor={fmtCant(data.TotalCantidad)} />
-                                <TotalCard label="Ventas"   valor={`S/ ${fmt(data.TotalVentas)}`}   acento={ACENTO.ventas} />
-                                <TotalCard label="Costo"    valor={`S/ ${fmt(data.TotalCosto)}`}    acento={ACENTO.costo} />
+                                <TotalCard label="Ventas (con IGV)" valor={`S/ ${fmt(data.TotalVentas)}`} acento={ACENTO.ventas} />
+                                <TotalCard label="Venta neta" valor={`S/ ${fmt(data.TotalVentaNeta)}`} nota={`IGV de facturas: S/ ${fmt(data.TotalIgv)}`} />
+                                <TotalCard label="Costo sin IGV" valor={`S/ ${fmt(data.TotalCosto)}`}    acento={ACENTO.costo} />
                                 <TotalCard label="Utilidad" valor={`S/ ${fmt(data.TotalUtilidad)}`} acento={ACENTO.utilidad}
                                            nota={margenTotal !== null ? `${margenTotal.toFixed(1)}% de margen` : undefined} />
                             </div>
+
+                            <CuadreVentasTotales data={data} />
 
                             {/* Un bloque por laboratorio */}
                             {data.Laboratorios.map(lab => {
@@ -417,12 +391,20 @@ export default function VentasTotalesPage() {
                                         </button>
 
                                         {/* Totales del laboratorio */}
-                                        <div className="grid grid-cols-2 gap-x-4 gap-y-1 border-b border-border bg-muted/50 px-4 py-2.5 md:grid-cols-4">
+                                        <div className="grid grid-cols-2 gap-x-4 gap-y-1 border-b border-border bg-muted/50 px-4 py-2.5 md:grid-cols-5">
                                             <ResumenLab label="Cantidad" valor={fmtCant(lab.TotalCantidad)} />
-                                            <ResumenLab label="Ventas"   valor={fmt(lab.TotalVentas)}   acento={ACENTO.ventas} />
-                                            <ResumenLab label="Costo"    valor={fmt(lab.TotalCosto)}    acento={ACENTO.costo} />
+                                            <ResumenLab label="Venta con IGV" valor={fmt(lab.TotalVentas)}   acento={ACENTO.ventas} />
+                                            <ResumenLab label="Venta neta" valor={fmt(lab.TotalVentaNeta)} />
+                                            <ResumenLab label="Costo sin IGV" valor={fmt(lab.TotalCosto)}    acento={ACENTO.costo} />
                                             <ResumenLab label="Utilidad" valor={fmt(lab.TotalUtilidad)} acento={ACENTO.utilidad} />
                                         </div>
+                                        {(lab.TotalHojaBlanco !== 0 || lab.TotalDevoluciones !== 0 || lab.TotalDescuentos !== 0) && (
+                                            <p className="border-b border-border px-4 py-2 text-xs text-muted-foreground">
+                                                Incluye: Facturas {fmt(lab.TotalFacturas)}
+                                                {lab.TotalHojaBlanco !== 0 && ` · Hojas en blanco ${fmt(lab.TotalHojaBlanco)}`}
+                                                {(lab.TotalDevoluciones !== 0 || lab.TotalDescuentos !== 0) && ` · Notas de crédito ${fmt(lab.TotalDevoluciones + lab.TotalDescuentos)}`}
+                                            </p>
+                                        )}
 
                                         {abierto && (
                                             <>
@@ -434,8 +416,9 @@ export default function VentasTotalesPage() {
                                                                 <th className="px-3 py-3 font-bold">Producto</th>
                                                                 <th className="px-3 py-3 font-bold">Und.</th>
                                                                 <th className="px-3 py-3 text-right font-bold">Cantidad</th>
-                                                                <th className={cn("px-3 py-3 text-right font-bold", ACENTO.ventas)}>Ventas</th>
-                                                                <th className={cn("px-3 py-3 text-right font-bold", ACENTO.costo)}>Costo</th>
+                                                                <th className={cn("px-3 py-3 text-right font-bold", ACENTO.ventas)}>Venta con IGV</th>
+                                                                <th className="px-3 py-3 text-right font-bold">Venta neta</th>
+                                                                <th className={cn("px-3 py-3 text-right font-bold", ACENTO.costo)}>Costo sin IGV</th>
                                                                 <th className={cn("px-3 py-3 text-right font-bold", ACENTO.utilidad)}>Utilidad</th>
                                                             </tr>
                                                         </thead>
@@ -451,6 +434,7 @@ export default function VentasTotalesPage() {
                                                                     <td className={cn("px-3 py-2 text-right font-mono font-bold", ACENTO.ventas, TINTE.ventas)}>
                                                                         {fmt(p.Ventas)}
                                                                     </td>
+                                                                    <td className="px-3 py-2 text-right font-mono">{fmt(p.VentaNeta)}</td>
                                                                     <td className="px-3 py-2 text-right font-mono">{fmt(p.Costo)}</td>
                                                                     <td className={cn(
                                                                         "px-3 py-2 text-right font-mono font-bold",
@@ -473,8 +457,9 @@ export default function VentasTotalesPage() {
                                                             {p.Linea && <span className="text-[11px] text-muted-foreground">Línea {p.Linea}</span>}
                                                             <div className="mt-1 border-t border-border pt-2">
                                                                 <FilaMovil label={`Cantidad (${p.AbrevUnidMed})`} valor={fmtCant(p.Cantidad)} />
-                                                                <FilaMovil label="Ventas"   valor={`S/ ${fmt(p.Ventas)}`} acento={ACENTO.ventas} />
-                                                                <FilaMovil label="Costo"    valor={`S/ ${fmt(p.Costo)}`} />
+                                                                <FilaMovil label="Venta con IGV" valor={`S/ ${fmt(p.Ventas)}`} acento={ACENTO.ventas} />
+                                                                <FilaMovil label="Venta neta" valor={`S/ ${fmt(p.VentaNeta)}`} />
+                                                                <FilaMovil label="Costo sin IGV" valor={`S/ ${fmt(p.Costo)}`} />
                                                                 <FilaMovil label="Utilidad" valor={`S/ ${fmt(p.Utilidad)}`}
                                                                            acento={p.Utilidad < 0 ? ACENTO.costo : ACENTO.utilidad} />
                                                             </div>
@@ -492,10 +477,11 @@ export default function VentasTotalesPage() {
                                 <div className="mb-2 text-[11px] font-bold uppercase tracking-wide text-emerald-700 dark:text-emerald-400">
                                     Total general
                                 </div>
-                                <div className="grid grid-cols-2 gap-x-4 gap-y-1 md:grid-cols-4">
+                                <div className="grid grid-cols-2 gap-x-4 gap-y-1 md:grid-cols-5">
                                     <ResumenLab label="Cantidad" valor={fmtCant(data.TotalCantidad)} />
-                                    <ResumenLab label="Ventas"   valor={fmt(data.TotalVentas)}   acento={ACENTO.ventas} />
-                                    <ResumenLab label="Costo"    valor={fmt(data.TotalCosto)}    acento={ACENTO.costo} />
+                                    <ResumenLab label="Venta con IGV" valor={fmt(data.TotalVentas)}   acento={ACENTO.ventas} />
+                                    <ResumenLab label="Venta neta" valor={fmt(data.TotalVentaNeta)} />
+                                    <ResumenLab label="Costo sin IGV" valor={fmt(data.TotalCosto)}    acento={ACENTO.costo} />
                                     <ResumenLab label="Utilidad" valor={fmt(data.TotalUtilidad)} acento={ACENTO.utilidad} />
                                 </div>
                             </div>
