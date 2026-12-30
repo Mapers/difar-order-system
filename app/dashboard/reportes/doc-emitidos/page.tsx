@@ -11,8 +11,8 @@ import apiClient from '@/app/api/client'
 import { toast } from '@/app/hooks/useToast'
 import { ColumnaInforme, FilaInforme, GrupoInforme } from '@/app/types/informes-contables-types'
 import { TablaInforme } from '@/components/contabilidad/informes/TablaInforme'
-import { ExportarExcelInforme } from '@/components/contabilidad/informes/ExportarExcelInforme'
-import { ExportarPdfInforme } from '@/components/contabilidad/informes/ExportarPdfInforme'
+import { ExportarDocsEmitidosExcel } from '@/components/reporte/exportDocsEmitidosExcel'
+import { ExportarDocsEmitidosPdf } from '@/components/reporte/exportDocsEmitidosPdf'
 import { AvisoInforme } from '@/components/contabilidad/informes/AvisoInforme'
 import { fmtFecha } from '@/components/contabilidad/informes/formato'
 
@@ -68,6 +68,8 @@ export default function DocsEmitidosVendedorPage() {
     const [desde, setDesde] = useState<string>(hoy())
     const [hasta, setHasta] = useState<string>(hoy())
     const [filas, setFilas] = useState<FilaInforme[] | null>(null)
+    // Lo que se consultó: si luego cambian los filtros, el reporte sigue diciendo de quién es.
+    const [consultado, setConsultado] = useState({ vendedor: '', desde: hoy(), hasta: hoy() })
     const [cargando, setCargando] = useState(false)
     const [aviso, setAviso] = useState<string | null>(null)
 
@@ -92,6 +94,7 @@ export default function DocsEmitidosVendedorPage() {
         try {
             const res = await apiClient.post('/reportes/docs-emitidos', { vendedor, desde, hasta })
             setFilas((res.data?.data as FilaInforme[]) ?? [])
+            setConsultado({ vendedor, desde, hasta })
         } catch (e) {
             console.error('Error consultando DocEmitidos', e)
             toast({ title: 'Error', description: 'No se pudo obtener el reporte.', variant: 'destructive' })
@@ -99,8 +102,13 @@ export default function DocsEmitidosVendedorPage() {
         } finally { setCargando(false) }
     }
 
-    const periodo = `Del ${fmtFecha(desde)} al ${fmtFecha(hasta)}${vendSel ? ` · ${nombreVend(vendSel)}` : ''}`
-    const nombreArchivo = ['docs-emitidos', vendedor, desde, hasta].filter(Boolean).join('_')
+    const vendConsultado = vendedores.find(v => v.Codigo_Vend === consultado.vendedor)
+    const periodo = `Del ${fmtFecha(consultado.desde)} al ${fmtFecha(consultado.hasta)}${vendConsultado ? ` · ${nombreVend(vendConsultado)}` : ''}`
+    const nombreArchivo = ['docs-emitidos', consultado.vendedor, consultado.desde, consultado.hasta].filter(Boolean).join('_')
+    const datos = filas && {
+        ...consultado, filas,
+        nombreVendedor: [vendConsultado?.Nombres, vendConsultado?.Apellidos].filter(Boolean).join(', '),
+    }
     const totalSaldo = filas ? filas.reduce((a, f) => a + Number(f.SaldoSoles || 0), 0) : 0
     const kpis = filas ? [
         { t: 'Documentos', v: filas.length.toLocaleString('en-US') },
@@ -175,10 +183,8 @@ export default function DocsEmitidosVendedorPage() {
                         </Button>
 
                         <div className="flex items-end gap-2 md:ml-auto">
-                            <ExportarPdfInforme titulo="Documentos Emitidos por Vendedor" subtitulo={periodo}
-                                                nombreArchivo={nombreArchivo} columnas={COLUMNAS} filas={filas} moneda="S/" grupos={[GRUPO_CLIENTE]} estilo="vistoso" />
-                            <ExportarExcelInforme titulo="Documentos Emitidos por Vendedor" subtitulo={periodo}
-                                                  nombreArchivo={nombreArchivo} columnas={COLUMNAS} filas={filas} moneda="S/" grupos={[GRUPO_CLIENTE]} />
+                            <ExportarDocsEmitidosPdf nombreArchivo={nombreArchivo} datos={datos} />
+                            <ExportarDocsEmitidosExcel nombreArchivo={nombreArchivo} datos={datos} />
                         </div>
                     </div>
 
