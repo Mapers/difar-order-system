@@ -20,7 +20,8 @@ import { cabeceraSesion } from "@/app/api/sesion"
 import { ClientService } from "@/app/services/client/ClientService"
 
 import { ExportSaldoCobrarPdf } from "@/components/reporte/exportSaldoCobrarPdf"
-import { agruparPorVendedor, esSoles } from "./agrupar"
+import { agruparPorVendedor, desglosarSoles, esSoles, porRevisar, soloAccess } from "./agrupar"
+import { DetalleTotales } from "./DetalleTotales"
 import { DocumentoPdfLink } from "@/components/reporte/DocumentoPdfLink"
 import { Badge } from "@/components/ui/badge";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
@@ -33,9 +34,9 @@ interface DatosCliente {
     nombreComercial: string;
 }
 
-/** Documentos de Hoja en Blanco (serie 0800, base difar-p2025): no se declaran a SUNAT. */
+/** Donación: documentos de Hoja en Blanco (serie 0800, base difar-p2025): no se declaran a SUNAT. */
 const EtiquetaSinEfecto = () => (
-    <span title="Documento de Hoja en Blanco: no se declara a SUNAT"
+    <span title="Documento de Donación (serie 0800)"
           className="ml-1.5 inline-flex items-center rounded border border-amber-300 bg-amber-100 px-1.5 py-px font-sans text-[10px] font-bold uppercase tracking-wide text-amber-800 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-300">
         Sin efecto tributario
     </span>
@@ -48,6 +49,17 @@ const EtiquetaAnticipo = () => (
         Anticipo · 122
     </span>
 )
+
+/** Documento con datos incompletos en el kardex: suma en el total, igual que en Access, pero Contabilidad debe revisarlo. */
+const EtiquetaRevisar = ({ doc }: { doc: any }) => {
+    const motivo = porRevisar(doc)
+    return motivo ? (
+        <span title={motivo}
+              className="ml-1.5 inline-flex items-center rounded border border-red-300 bg-red-50 px-1.5 py-px font-sans text-[10px] font-bold uppercase tracking-wide text-red-700 dark:border-red-900 dark:bg-red-950 dark:text-red-300">
+            Revisar
+        </span>
+    ) : null
+}
 
 /** Nro de documento: un anticipo no tiene comprobante (PDF), solo el número de operación. */
 const NumeroDocumento = ({ doc }: { doc: any }) => doc.EsAnticipo
@@ -210,7 +222,7 @@ export default function SaldoCobrarClientePage() {
                         cli.vendedores.forEach((v: any) => {
                             v.documentos.forEach((doc: any) => {
                                 const saldo = Number(doc.Saldo) || 0;
-                                if (doc.Tipo_Moneda === 'NSO' || doc.Moneda === 'S/.') {
+                                if (esSoles(doc)) {
                                     newTotalSoles += saldo;
                                     if (doc.SinEfectoTributario) newSinEfectoSoles += saldo;
                                     if (doc.EsAnticipo) newAnticiposSoles += saldo;
@@ -267,7 +279,11 @@ export default function SaldoCobrarClientePage() {
 
     // El reporte viene por cliente; en pantalla (y en el PDF) se muestra por
     // vendedor -> zona -> cliente.
-    const grupos = useMemo(() => agruparPorVendedor(data), [data]);
+    // Por defecto se ve lo mismo que "Saldo Cliente x Doc" de Access; "Todo" suma Hoja en Blanco y lo que falta identificar.
+    const [verTodo, setVerTodo] = useState(false);
+    const vista = useMemo(() => verTodo ? data : soloAccess(data), [data, verTodo]);
+    const grupos = useMemo(() => agruparPorVendedor(vista), [vista]);
+    const { hojaBlanco: hojaBlancoSoles, porIdentificar } = useMemo(() => desglosarSoles(data), [data]);
 
     // Zonas abiertas del acordeón. Al buscar empiezan cerradas para ver el
     // resumen por zona; si un vendedor tiene una sola zona, se abre.
@@ -370,6 +386,7 @@ export default function SaldoCobrarClientePage() {
                                     <NumeroDocumento doc={doc} />
                                     {doc.SinEfectoTributario && <EtiquetaSinEfecto />}
                                     {doc.EsAnticipo && <EtiquetaAnticipo />}
+                                    <EtiquetaRevisar doc={doc} />
                                 </td>
                                 <td className="px-3 py-2 text-center font-bold">{doc.Moneda}</td>
                                 <td className="px-3 py-2 text-right">{formatMoney(doc.SumaProvision)}</td>
@@ -397,6 +414,7 @@ export default function SaldoCobrarClientePage() {
                                     <span className="text-[10px] uppercase font-bold text-muted-foreground">{doc.EsAnticipo ? 'Anticipo' : doc.TipoDocumento}</span>
                                     {doc.SinEfectoTributario && <EtiquetaSinEfecto />}
                                     {doc.EsAnticipo && <EtiquetaAnticipo />}
+                                    <EtiquetaRevisar doc={doc} />
                                     <p className="font-mono font-bold text-sm text-foreground">
                                         <NumeroDocumento doc={doc} />
                                     </p>
@@ -587,7 +605,7 @@ export default function SaldoCobrarClientePage() {
                                 <Search className="mr-2 h-4 w-4" /> Buscar
                             </Button>
                             <ExportSaldoCobrarPdf
-                                data={data}
+                                data={vista}
                                 dateCorte={searchMode === 'fecha' ? selectedDate : undefined}
                                 mes={searchMode === 'mes' ? selectedMonth : undefined}
                                 anio={searchMode === 'mes' ? selectedYear : undefined}
@@ -606,6 +624,16 @@ export default function SaldoCobrarClientePage() {
                     ) : data ? (
                         <div className="space-y-6">
 
+                            {(hojaBlancoSoles !== 0 || porIdentificar !== 0) && (
+                                <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Qué documentos se suman">
+                                    {[{ todo: false, texto: 'Igual que Access' }, { todo: true, texto: 'Todo, con Donación' }].map(o => (
+                                        <Button key={o.texto} type="button" size="sm" variant={verTodo === o.todo ? 'default' : 'outline'}
+                                                aria-pressed={verTodo === o.todo} onClick={() => setVerTodo(o.todo)}>
+                                            {o.texto}
+                                        </Button>
+                                    ))}
+                                </div>
+                            )}
                             {grupos.map(vend => {
                                 const claves = vend.zonas.map(z => `${vend.clave}|${z.nombre}`)
                                 return (
@@ -701,33 +729,18 @@ export default function SaldoCobrarClientePage() {
 
                             <div className="bg-background border border-blue-200 p-4 rounded-lg flex flex-col sm:flex-row justify-between items-center shadow-md mt-6 sticky bottom-4">
                                 <span className="text-sm font-bold uppercase tracking-wider text-foreground mb-2 sm:mb-0">Deuda Total Global</span>
-                                <div className="flex gap-4 sm:gap-6 w-full sm:w-auto justify-between sm:justify-end">
+                                <div className="flex gap-4 sm:gap-6 w-full sm:w-auto justify-between sm:justify-end flex-wrap sm:flex-nowrap">
                                     <div className="text-center sm:text-right bg-blue-50 p-2 rounded-md sm:bg-transparent sm:p-0 flex-1 sm:flex-none border border-blue-100 sm:border-none">
                                         <p className="text-xs text-blue-600 font-semibold uppercase">Total Soles</p>
-                                        <p className="text-lg sm:text-xl font-bold text-blue-800">S/ {formatMoney(data.TotalSoles)}</p>
+                                        <p className="text-lg sm:text-xl font-bold text-blue-800">S/ {formatMoney(vista.TotalSoles)}</p>
                                     </div>
                                     <div className="text-center sm:text-right bg-green-50 p-2 rounded-md sm:bg-transparent sm:p-0 flex-1 sm:flex-none border border-green-100 sm:border-none">
                                         <p className="text-xs text-green-600 font-semibold uppercase">Total Dólares</p>
-                                        <p className="text-lg sm:text-xl font-bold text-green-800">US$ {formatMoney(data.TotalDolares)}</p>
+                                        <p className="text-lg sm:text-xl font-bold text-green-800">US$ {formatMoney(vista.TotalDolares)}</p>
                                     </div>
                                 </div>
                             </div>
-                            {(Number(data.TotalSinEfectoSoles) || Number(data.TotalSinEfectoDolares)) ? (
-                                <p className="text-right text-xs text-amber-800 dark:text-amber-300">
-                                    Incluye documentos <b>sin efecto tributario</b> (Hoja en Blanco, no van a SUNAT):
-                                    S/ {formatMoney(Number(data.TotalSinEfectoSoles) || 0)}
-                                    {Number(data.TotalSinEfectoDolares) ? ` · US$ ${formatMoney(Number(data.TotalSinEfectoDolares))}` : ''}
-                                </p>
-                            ) : null}
-                            {(Number(data.TotalAnticiposSoles) || Number(data.TotalAnticiposDolares)) ? (
-                                <p className="text-right text-xs text-emerald-800 dark:text-emerald-300">
-                                    El total ya descuenta los <b>anticipos de clientes</b> (cuenta 122, saldo a favor):
-                                    S/ {formatMoney(Number(data.TotalAnticiposSoles) || 0)}
-                                    {Number(data.TotalAnticiposDolares) ? ` · US$ ${formatMoney(Number(data.TotalAnticiposDolares))}` : ''}
-                                    {' '}— por cobrar sin anticipos: S/ {formatMoney((Number(data.TotalSoles) || 0) - (Number(data.TotalAnticiposSoles) || 0))}
-                                    {Number(data.TotalAnticiposDolares) ? ` · US$ ${formatMoney((Number(data.TotalDolares) || 0) - Number(data.TotalAnticiposDolares))}` : ''}
-                                </p>
-                            ) : null}
+                            <DetalleTotales data={data} />
                         </div>
                     ) : (
                         <div className="flex flex-col items-center justify-center py-16 bg-background rounded-lg border-2 border-dashed border-border">

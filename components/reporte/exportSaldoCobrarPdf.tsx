@@ -6,7 +6,7 @@ import { cargarLogoPdf, dibujarCabeceraPdf } from "@/components/reporte/pdfCabec
 import { aclarar, crearPdfReporte, hexARgb, OpcionesPdfReporte } from "@/components/reporte/pdfOpciones";
 import { PdfVistaPreviaDialog } from "@/components/reporte/PdfVistaPreviaDialog";
 import { toast } from "@/app/hooks/useToast";
-import { agruparPorVendedor, esSoles } from "@/app/dashboard/reportes/saldos-cliente/agrupar";
+import { agruparPorVendedor, desglosarSoles, esSoles, porRevisar, resumenPorRevisar } from "@/app/dashboard/reportes/saldos-cliente/agrupar";
 
 interface ExportPdfProps {
     data: any;
@@ -121,7 +121,7 @@ export const ExportSaldoCobrarPdf: React.FC<ExportPdfProps> = ({ data, dateCorte
                     formatDateString(doc.Fecha_Emision),
                     formatDateString(doc.Fecha_Vcto),
                     doc.TipoDocumento,
-                    `${doc.SerieDoc}-${doc.NumeroDoc}${doc.SinEfectoTributario ? ' *' : ''}`,
+                    `${doc.SerieDoc}-${doc.NumeroDoc}${doc.SinEfectoTributario ? ' *' : ''}${porRevisar(doc) ? ' (R)' : ''}`,
                     doc.Moneda,
                     formatMoney(doc.SumaProvision),
                     formatMoney(doc.SumaAmortizacion),
@@ -238,12 +238,27 @@ export const ExportSaldoCobrarPdf: React.FC<ExportPdfProps> = ({ data, dateCorte
 
         // Documentos de Hoja en Blanco (serie 0800): no van a SUNAT.
         const sinEfS = Number(data.TotalSinEfectoSoles) || 0, sinEfD = Number(data.TotalSinEfectoDolares) || 0;
-        if (sinEfS || sinEfD) {
-            yPosition -= 36;
-            checkPageBreak(20);
+        yPosition -= 22;
+        const partes = desglosarSoles(data);
+        if (sinEfS || sinEfD || partes.porIdentificar) {
+            yPosition -= 14;
+            checkPageBreak(32);
             currentPage.drawText(
-                `* Sin efecto tributario (Hoja en Blanco, no se declara a SUNAT). Incluido en el total: S/ ${formatMoney(sinEfS)}${sinEfD ? `   US$ ${formatMoney(sinEfD)}` : ''}`,
+                `Facturación: S/ ${formatMoney(partes.facturacion)}     Donación: S/ ${formatMoney(partes.hojaBlanco)}${partes.porIdentificar ? `     Por identificar: S/ ${formatMoney(partes.porIdentificar)}` : ''}     Total: S/ ${formatMoney(Number(data.TotalSoles) || 0)}`,
+                { x: margin + 5, y: yPosition, size: 8.5, font: boldFont });
+            yPosition -= 14;
+            currentPage.drawText(
+                `* Sin efecto tributario (Donación, serie 0800). Incluido en el total: S/ ${formatMoney(sinEfS)}${sinEfD ? `   US$ ${formatMoney(sinEfD)}` : ''}`,
                 { x: margin + 5, y: yPosition, size: 7.5, font, color: rgb(0.45, 0.3, 0.05) });
+        }
+
+        const revisar = resumenPorRevisar(data);
+        if (revisar.cantidad) {
+            yPosition -= 14;
+            checkPageBreak(10);
+            currentPage.drawText(
+                `(R) Por revisar en el kardex: sin provisión o sin moneda. ${revisar.cantidad} documento${revisar.cantidad !== 1 ? 's' : ''}, incluido${revisar.cantidad !== 1 ? 's' : ''} en el total: S/ ${formatMoney(revisar.soles)}`,
+                { x: margin + 5, y: yPosition, size: 7.5, font, color: rgb(0.7, 0.1, 0.1) });
         }
 
         return pdfDoc.save();
